@@ -464,13 +464,19 @@ object SimeHtmlParser {
         } else {
             prev.detailUrl ?: next.detailUrl
         }
+        val mergedTokens = LinkedHashMap<String, String>()
+        (GradeCalculator.parseEvaluationTokens(prev.badgeText) +
+            GradeCalculator.parseEvaluationTokens(next.badgeText)).forEach { tok ->
+            mergedTokens.putIfAbsent(tok.lowercase(), tok)
+        }
+        val mergedBadgeText = mergedTokens.values.takeIf { it.isNotEmpty() }?.joinToString("/")
         return prev.copy(
             startTime = prev.startTime.ifBlank { next.startTime },
             endTime = prev.endTime.ifBlank { next.endTime },
             room = prev.room ?: next.room,
             teacher = prev.teacher.ifBlank { next.teacher },
             homeworkSnippet = prev.homeworkSnippet ?: next.homeworkSnippet,
-            badgeText = prev.badgeText ?: next.badgeText,
+            badgeText = mergedBadgeText,
             numericGrade = prev.numericGrade ?: next.numericGrade,
             isAbsent = prev.isAbsent || next.isAbsent,
             detailUrl = mergedDetailUrl
@@ -508,9 +514,9 @@ object SimeHtmlParser {
             val teacher = cardDoc.selectFirst(".lesson-teacher")?.text()?.trim().orEmpty()
             val homework = cardDoc.selectFirst(".lesson-homework")?.text()?.trim()?.takeIf { it.isNotBlank() }
             val gradeBadge = cardDoc.selectFirst(".lesson-grade")?.text()?.trim()?.takeIf { it.isNotBlank() }
-
-            val numericGrade = gradeBadge?.toIntOrNull()
-            val isAbsent = gradeBadge?.equals("a", ignoreCase = true) == true
+            val badgeTokens = GradeCalculator.parseEvaluationTokens(gradeBadge)
+            val numericGrade = badgeTokens.firstNotNullOfOrNull { it.toIntOrNull() }
+            val isAbsent = badgeTokens.any { GradeCalculator.isAbsentToken(it) }
 
             val detailUrl = extractDialogUrl(rawUrl)
             val id = "${dateIso}_${order}_$subject"
@@ -582,8 +588,10 @@ object SimeHtmlParser {
                     teacherMsg = if (rawMsg.equals("Nota / absență", ignoreCase = true)) "" else rawMsg
                     val gradeChip = sec.select(".nota-badge, .grade, .evaluation-badge, span")
                         .firstOrNull { el ->
-                            val t = el.text().trim()
-                            t.matches(Regex("^(\\d{1,2}|a|A|Foarte bine|Bine|Suficient|Insuficient)$"))
+                            val parts = GradeCalculator.parseEvaluationTokens(el.text())
+                            parts.isNotEmpty() && parts.all {
+                                it.matches(Regex("^(\\d{1,2}|a|A|Foarte bine|Bine|Suficient|Insuficient)$"))
+                            }
                         }?.text()?.trim()
                     if (!gradeChip.isNullOrBlank()) evaluation = gradeChip
                 }

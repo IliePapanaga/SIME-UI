@@ -169,8 +169,14 @@ fun ScheduleScreen(
                 val dayIso = day.toString()
                 val isSelected = dayIso == selectedDateIso
                 val eventsForDay = scheduleEvents.filter { it.dateIso == dayIso }
-                val hasMark = eventsForDay.any { it.numericGrade != null }
-                val hasAbsence = eventsForDay.any { it.isAbsent }
+                val hasMark = eventsForDay.any { ev ->
+                    ev.numericGrade != null ||
+                        GradeCalculator.parseEvaluationTokens(ev.badgeText).any { !GradeCalculator.isAbsentToken(it) }
+                }
+                val hasAbsence = eventsForDay.any { ev ->
+                    ev.isAbsent ||
+                        GradeCalculator.parseEvaluationTokens(ev.badgeText).any { GradeCalculator.isAbsentToken(it) }
+                }
                 val shortDay = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale("ro", "MD"))
                     .replace(".", "")
                     .take(3)
@@ -499,19 +505,31 @@ private fun WeekDayLessonRow(
         }
 
         // Right evaluation / absence figure
-        if (!lesson.badgeText.isNullOrBlank()) {
+        val parsedTokens = GradeCalculator.parseEvaluationTokens(lesson.badgeText)
+        val evalTokens = if (lesson.isAbsent && parsedTokens.none { GradeCalculator.isAbsentToken(it) }) {
+            listOf("a") + parsedTokens
+        } else {
+            parsedTokens
+        }
+        if (evalTokens.isNotEmpty()) {
             Spacer(modifier = Modifier.width(10.dp))
-            val isQual = lesson.numericGrade == null &&
-                !lesson.isAbsent &&
-                GradeCalculator.canonicalQualifier(lesson.badgeText) != null
-            val isDesc = lesson.numericGrade == null && !lesson.isAbsent && !isQual
-            EvaluationBadge(
-                text = if (lesson.isAbsent) "ABS" else lesson.badgeText,
-                isAbsent = lesson.isAbsent,
-                numericGrade = lesson.numericGrade,
-                isQualifier = isQual,
-                isDescriptor = isDesc
-            )
+            val isDescSub = GradeCalculator.isDescriptorOnlySubject(lesson.subject)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                evalTokens.forEach { tok ->
+                    val isAbsTok = GradeCalculator.isAbsentToken(tok)
+                    val numTok = if (!isAbsTok && !isDescSub) tok.toIntOrNull() else null
+                    val isQual = !isAbsTok && !isDescSub && numTok == null &&
+                        GradeCalculator.canonicalQualifier(tok) != null
+                    val isDesc = !isAbsTok && (isDescSub || (numTok == null && !isQual))
+                    EvaluationBadge(
+                        text = if (isAbsTok) "ABS" else tok,
+                        isAbsent = isAbsTok,
+                        numericGrade = numTok,
+                        isQualifier = isQual,
+                        isDescriptor = isDesc
+                    )
+                }
+            }
         }
     }
 }
@@ -567,23 +585,24 @@ private fun LessonDetailSheetContent(state: LessonDetailSheetState) {
             }
             state.detail != null -> {
                 val detail = state.detail
-                if (detail.isSummative || detail.isTeza || !detail.evaluation.isNullOrBlank()) {
+                val evalTokens = GradeCalculator.parseEvaluationTokens(detail.evaluation)
+                if (detail.isSummative || detail.isTeza || evalTokens.isNotEmpty()) {
+                    val isDescSub = GradeCalculator.isDescriptorOnlySubject(state.lesson.subject)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!detail.evaluation.isNullOrBlank()) {
-                            val isAbs = detail.evaluation.equals("a", true)
-                            Surface(
-                                shape = RoundedCornerShape(7.dp),
-                                color = colors.surfaceElevated,
-                                border = BorderStroke(0.75.dp, colors.border)
-                            ) {
-                                Text(
-                                    text = "Evaluare: ${detail.evaluation}",
-                                    color = if (isAbs) colors.absenceUnmotivated else colors.textPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
+                        evalTokens.forEach { tok ->
+                            val isAbsTok = GradeCalculator.isAbsentToken(tok)
+                            val numTok = if (!isAbsTok && !isDescSub) tok.toIntOrNull() else null
+                            val isQual = !isAbsTok && !isDescSub && numTok == null &&
+                                GradeCalculator.canonicalQualifier(tok) != null
+                            val isDesc = !isAbsTok && (isDescSub || (numTok == null && !isQual))
+                            EvaluationBadge(
+                                text = if (isAbsTok) "ABS" else "Evaluare: $tok",
+                                isAbsent = isAbsTok,
+                                numericGrade = numTok,
+                                isQualifier = isQual,
+                                isDescriptor = isDesc,
+                                fontSize = 12.sp
+                            )
                         }
                         if (detail.isSummative) {
                             DetailTag("Sumativă")

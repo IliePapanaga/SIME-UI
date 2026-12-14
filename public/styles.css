@@ -749,6 +749,12 @@ html[data-theme="light"] .bottom-nav {
   .week-board.compact-cols .lesson-time-col {
     width: 40px;
   }
+
+  .week-board.compact-cols .eval-badge-group {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+  }
 }
 
 @media (min-width: 1480px) {
@@ -876,6 +882,14 @@ html[data-theme="light"] .bottom-nav {
   color: var(--badge-abs-text);
   font-size: 11px;
   letter-spacing: 0.7px;
+}
+
+.eval-badge-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .descriptor-banner {

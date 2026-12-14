@@ -328,6 +328,17 @@ function canonicalQualifier(raw) {
   return null;
 }
 
+function parseEvaluationTokens(raw) {
+  return String(raw || "")
+    .split("/")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function isAbsentToken(token) {
+  return String(token || "").trim().toLowerCase() === "a";
+}
+
 function parseDisplayDateToIso(dateDisplay) {
   const m = String(dateDisplay || "").trim().match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
@@ -430,55 +441,63 @@ function enrichGradesWithDates(subjects, recentEvaluations, scheduleEvents) {
   const seenKeys = new Set();
 
   const sortedEvents = [...scheduleEvents]
-    .filter((ev) => ev.dateIso && !ev.isAbsent && (ev.numericGrade != null || ev.badgeText))
+    .filter((ev) => ev.dateIso && (ev.numericGrade != null || ev.badgeText))
     .sort((a, b) => a.dateIso.localeCompare(b.dateIso) || a.periodNumber - b.periodNumber);
 
   for (const ev of sortedEvents) {
     const subjKey = normalizeSubject(ev.subject);
-    const grade = ev.numericGrade;
-    const qualifier = grade == null && ev.badgeText ? canonicalQualifier(ev.badgeText) : null;
-    if (grade == null && qualifier == null) continue;
-    const tokenKey = grade != null ? String(grade) : qualifier;
-    const dedupKey = `${subjKey}|${ev.dateDisplay}|${tokenKey}|${ev.periodNumber}`;
-    if (seenKeys.has(dedupKey)) continue;
-    seenKeys.add(dedupKey);
-    if (!poolBySubject.has(subjKey)) poolBySubject.set(subjKey, []);
-    poolBySubject.get(subjKey).push({
-      grade,
-      qualifier,
-      dateDisplay: ev.dateDisplay,
-      dateIso: ev.dateIso,
-      periodNumber: ev.periodNumber,
-      lessonId: ev.id,
-      detailUrl: ev.detailUrl
-    });
+    const nonAbsTokens = parseEvaluationTokens(ev.badgeText).filter((t) => !isAbsentToken(t));
+    const tokens = nonAbsTokens.length > 0
+      ? nonAbsTokens
+      : (ev.numericGrade != null ? [String(ev.numericGrade)] : []);
+    for (const tok of tokens) {
+      const grade = /^\d+$/.test(tok) ? parseInt(tok, 10) : null;
+      const qualifier = grade == null ? canonicalQualifier(tok) : null;
+      if (grade == null && qualifier == null) continue;
+      const tokenKey = grade != null ? String(grade) : qualifier;
+      const dedupKey = `${subjKey}|${ev.dateDisplay}|${tokenKey}|${ev.periodNumber}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+      if (!poolBySubject.has(subjKey)) poolBySubject.set(subjKey, []);
+      poolBySubject.get(subjKey).push({
+        grade,
+        qualifier,
+        dateDisplay: ev.dateDisplay,
+        dateIso: ev.dateIso,
+        periodNumber: ev.periodNumber,
+        lessonId: ev.id,
+        detailUrl: ev.detailUrl
+      });
+    }
   }
 
   for (const ev of recentEvaluations) {
-    const raw = (ev.grade || "").trim();
-    const grade = /^\d+$/.test(raw) ? parseInt(raw, 10) : null;
-    const qualifier = grade == null ? canonicalQualifier(raw) : null;
-    if (grade == null && qualifier == null) continue;
     const subjKey = normalizeSubject(ev.subject);
     const dateIso = parseDisplayDateToIso(ev.date);
     if (!dateIso) continue;
-    if (!poolBySubject.has(subjKey)) poolBySubject.set(subjKey, []);
-    const list = poolBySubject.get(subjKey);
-    const exists = list.some(
-      (x) =>
-        x.dateDisplay === ev.date.trim() &&
-        ((grade != null && x.grade === grade) || (qualifier != null && x.qualifier === qualifier))
-    );
-    if (!exists) {
-      list.push({
-        grade,
-        qualifier,
-        dateDisplay: ev.date.trim(),
-        dateIso,
-        periodNumber: null,
-        lessonId: null,
-        detailUrl: null
-      });
+    const tokens = parseEvaluationTokens(ev.grade).filter((t) => !isAbsentToken(t));
+    for (const raw of tokens) {
+      const grade = /^\d+$/.test(raw) ? parseInt(raw, 10) : null;
+      const qualifier = grade == null ? canonicalQualifier(raw) : null;
+      if (grade == null && qualifier == null) continue;
+      if (!poolBySubject.has(subjKey)) poolBySubject.set(subjKey, []);
+      const list = poolBySubject.get(subjKey);
+      const exists = list.some(
+        (x) =>
+          x.dateDisplay === ev.date.trim() &&
+          ((grade != null && x.grade === grade) || (qualifier != null && x.qualifier === qualifier))
+      );
+      if (!exists) {
+        list.push({
+          grade,
+          qualifier,
+          dateDisplay: ev.date.trim(),
+          dateIso,
+          periodNumber: null,
+          lessonId: null,
+          detailUrl: null
+        });
+      }
     }
   }
 
@@ -559,6 +578,19 @@ function hasCatalogIdParam(url) {
   return Boolean(url && /[?&]p19_catalog_id=[^&]+/.test(url));
 }
 
+function mergeBadgeTexts(prevText, nextText) {
+  const seen = new Set();
+  const merged = [];
+  for (const tok of [...parseEvaluationTokens(prevText), ...parseEvaluationTokens(nextText)]) {
+    const key = tok.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(tok);
+    }
+  }
+  return merged.length > 0 ? merged.join("/") : null;
+}
+
 function mergeCalendarEvent(prev, next) {
   const prevHasCatalog = hasCatalogIdParam(prev.detailUrl);
   const nextHasCatalog = hasCatalogIdParam(next.detailUrl);
@@ -572,7 +604,7 @@ function mergeCalendarEvent(prev, next) {
     room: prev.room || next.room || null,
     teacher: prev.teacher || next.teacher,
     homeworkSnippet: prev.homeworkSnippet || next.homeworkSnippet || null,
-    badgeText: prev.badgeText || next.badgeText || null,
+    badgeText: mergeBadgeTexts(prev.badgeText, next.badgeText),
     numericGrade: prev.numericGrade != null ? prev.numericGrade : next.numericGrade,
     isAbsent: Boolean(prev.isAbsent || next.isAbsent),
     detailUrl
@@ -614,9 +646,10 @@ function parseCalendarEventsArray(jsonStr) {
     const teacher = stripInlineTags(extractTagByClass(titleHtml, "lesson-teacher"));
     const homeworkSnippet = stripInlineTags(extractTagByClass(titleHtml, "lesson-homework")) || null;
     const badgeText = stripInlineTags(extractTagByClass(titleHtml, "lesson-grade")) || null;
-
-    const numericGrade = badgeText && /^\d+$/.test(badgeText) ? parseInt(badgeText, 10) : null;
-    const isAbsent = badgeText ? badgeText.toLowerCase() === "a" : false;
+    const badgeTokens = parseEvaluationTokens(badgeText);
+    const firstNumericToken = badgeTokens.find((t) => /^\d+$/.test(t));
+    const numericGrade = firstNumericToken ? parseInt(firstNumericToken, 10) : null;
+    const isAbsent = badgeTokens.some(isAbsentToken);
     const detailUrl = extractDialogUrl(obj.url || "");
 
     const event = {
@@ -978,7 +1011,7 @@ function parseLessonDetailHtml(html) {
   let homeworkDueDate = null;
   let homeworkCreatedDate = null;
 
-  for (const secM of html.matchAll(/class=["'][^"']*card-section[^"']*["'][^>]*>([\s\S]*?)(?=<div[^>]*class=["'][^"']*card-section|<\/div>\s*<\/div>\s*<\/div>)/gi)) {
+  for (const secM of html.matchAll(/class=["'][^"']*card-section[^"']*["'][^>]*>([\s\S]*?)(?=<div[^>]*class=["'][^"']*card-section|<\/div>\s*<\/div>\s*<\/div>|$)/gi)) {
     const secHtml = secM[1];
     const hMatch = secHtml.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i);
     const heading = (hMatch ? stripInlineTags(hMatch[1]) : "").toLowerCase();
@@ -991,7 +1024,8 @@ function parseLessonDetailHtml(html) {
       teacherMessage = rawMsg.toLowerCase() === "nota / absență" ? "" : rawMsg;
       for (const sm of secHtml.matchAll(/<(?:span|div)[^>]*>([\s\S]*?)<\/(?:span|div)>/gi)) {
         const t = stripInlineTags(sm[1]);
-        if (/^(\d{1,2}|a|A|Foarte bine|Bine|Suficient|Insuficient)$/.test(t)) {
+        const parts = parseEvaluationTokens(t);
+        if (parts.length > 0 && parts.every((p) => /^(\d{1,2}|a|A|Foarte bine|Bine|Suficient|Insuficient)$/.test(p))) {
           evaluation = t;
           break;
         }

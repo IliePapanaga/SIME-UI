@@ -250,4 +250,43 @@ class GradeCalculatorTest {
         assertNull(GradeCalculator.applySimulatedMarks(edSocWithNums, emptyList()).liveAverage)
         assertEquals(10.0, GradeCalculator.calculateOverallAverage(listOf(math, edSocWithNums))!!, 0.0001)
     }
+
+    @Test
+    fun enrichGradesWithDates_matchesGradeFromCompositeAbsenceEvent() {
+        val biologie = SubjectGrades(
+            semester = 1,
+            subject = "Biologie",
+            rawEntries = listOf("10"),
+            datedGrades = listOf(DatedGrade("b0", 10, "10")),
+            numericGrades = listOf(10),
+            qualifiers = emptyList(),
+            teza = null,
+            tezaRaw = null,
+            officialAverage = null,
+            liveAverage = 10.0
+        )
+        val events = listOf(
+            LessonEvent(
+                id = "2026-11-06_5_Biologie",
+                dateIso = "2026-11-06",
+                dateDisplay = "06.11.2026",
+                periodNumber = 5,
+                startTime = "12:30",
+                endTime = "13:15",
+                subject = "Biologie",
+                room = null,
+                teacher = "Prof. X",
+                homeworkSnippet = null,
+                badgeText = "a/10",
+                numericGrade = 10,
+                isAbsent = true,
+                detailUrl = "url_bio"
+            )
+        )
+
+        val enriched = GradeCalculator.enrichGradesWithDates(listOf(biologie), emptyList(), events).first()
+        assertEquals("2026-11-06", enriched.datedGrades[0].dateIso)
+        assertEquals("06.11.2026", enriched.datedGrades[0].dateDisplay)
+        assertEquals("url_bio", enriched.datedGrades[0].detailUrl)
+    }
 }

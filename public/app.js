@@ -304,6 +304,26 @@
     return "";
   }
 
+  function parseEvalTokens(raw) {
+    return String(raw ?? "")
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  function isAbsentToken(tok) {
+    return String(tok ?? "").trim().toLowerCase() === "a";
+  }
+
+  function lessonHasAbsence(lesson) {
+    return Boolean(lesson?.isAbsent) || parseEvalTokens(lesson?.badgeText).some(isAbsentToken);
+  }
+
+  function lessonHasMark(lesson) {
+    if (lesson?.numericGrade != null) return true;
+    return parseEvalTokens(lesson?.badgeText).some((t) => !isAbsentToken(t));
+  }
+
   function renderEvalBadge(text, { isAbsent = false, numericGrade = null, isQualifier = false, isDescriptor = false, small = false } = {}) {
     const sm = small ? " sm" : "";
     if (isAbsent) {
@@ -322,6 +342,36 @@
       return `<span class="eval-badge grade-${tier}${sm}">${esc(rawStr)}</span>`;
     }
     return `<span class="eval-badge descriptor${sm}">${esc(rawStr)}</span>`;
+  }
+
+  function renderEvalTokens(rawText, { isAbsent = false, numericGrade = null, isDescriptorSubject = false, small = false, prefix = "", wrap = true } = {}) {
+    const tokens = parseEvalTokens(rawText);
+    if (isAbsent && !tokens.some(isAbsentToken)) {
+      tokens.unshift("a");
+    }
+    if (tokens.length === 0) {
+      return "";
+    }
+    const badges = tokens.map((tok) => {
+      if (isAbsentToken(tok)) {
+        return renderEvalBadge("ABS", { isAbsent: true, small });
+      }
+      const isNum = !isDescriptorSubject && /^\d+([.,]\d+)?$/.test(tok);
+      const numVal = isNum ? parseFloat(tok.replace(",", ".")) : (tokens.length === 1 && !isDescriptorSubject ? numericGrade : null);
+      const isQual = !isDescriptorSubject && !isNum && canonicalQualifier(tok) != null;
+      const isDesc = isDescriptorSubject || (!isNum && !isQual);
+      const label = prefix ? `${prefix}${tok}` : tok;
+      return renderEvalBadge(label, {
+        numericGrade: numVal,
+        isQualifier: isQual,
+        isDescriptor: isDesc,
+        small
+      });
+    });
+    if (wrap && badges.length > 1) {
+      return `<span class="eval-badge-group">${badges.join("")}</span>`;
+    }
+    return badges.join("");
   }
 
   function getEnrichedSemesterSubjects(sem) {
@@ -749,12 +799,11 @@
       : `<div class="glass-card">${previewLessons.map((l) => {
           const meta = [l.room ? `Cab. ${l.room}` : "", l.teacher].filter(Boolean).join(" · ");
           const isDescSub = isDescriptorOnlySubject(l.subject);
-          const right = l.badgeText
-            ? renderEvalBadge(l.badgeText, {
+          const right = (l.badgeText || l.isAbsent)
+            ? renderEvalTokens(l.badgeText, {
                 isAbsent: l.isAbsent,
                 numericGrade: isDescSub ? null : l.numericGrade,
-                isQualifier: !isDescSub && l.numericGrade == null && !l.isAbsent && canonicalQualifier(l.badgeText) != null,
-                isDescriptor: !l.isAbsent && (isDescSub || (l.numericGrade == null && canonicalQualifier(l.badgeText) == null)),
+                isDescriptorSubject: isDescSub,
                 small: true
               })
             : "";
@@ -797,13 +846,8 @@
           const dIso = parseDisplayDateToIso(ev.date);
           const isDescSub = isDescriptorOnlySubject(ev.subject);
           const rawGrade = String(ev.grade || "").trim();
-          const isNum = !isDescSub && /^\d+([.,]\d+)?$/.test(rawGrade);
-          const numVal = isNum ? parseFloat(rawGrade.replace(",", ".")) : null;
-          const isQual = !isDescSub && canonicalQualifier(rawGrade) != null;
-          const badge = renderEvalBadge(rawGrade, {
-            numericGrade: numVal,
-            isQualifier: isQual,
-            isDescriptor: isDescSub || (!isNum && !isQual)
+          const badge = renderEvalTokens(rawGrade, {
+            isDescriptorSubject: isDescSub
           });
           return `
             <div class="ledger-row" ${dIso ? `data-jump="${esc(dIso)}|${esc(ev.subject)}|1"` : ""}>
@@ -885,8 +929,8 @@
       const d = new Date(`${dIso}T12:00:00`);
       const active = dIso === selIso;
       const evs = dayLessonsMap[idx];
-      const hasMark = evs.some((e) => e.numericGrade != null || (e.badgeText && !e.isAbsent));
-      const hasAbs = evs.some((e) => e.isAbsent);
+      const hasMark = evs.some(lessonHasMark);
+      const hasAbs = evs.some(lessonHasAbsence);
       return `
         <button class="day-pill ${active ? "active" : ""}" data-select-date="${esc(dIso)}">
           <span class="kicker" style="color:${active ? "var(--text-primary)" : "var(--text-muted)"};">${RO_DAYS_SHORT[d.getDay()]}</span>
@@ -920,12 +964,11 @@
                   const rowHi = isSel && normHi && normalizeSubject(l.subject) === normHi;
                   const meta = [l.teacher, l.room ? `Cab. ${l.room}` : ""].filter(Boolean).join(" · ");
                   const isDescSub = isDescriptorOnlySubject(l.subject);
-                  const rightHtml = l.badgeText
-                    ? renderEvalBadge(l.badgeText, {
+                  const rightHtml = (l.badgeText || l.isAbsent)
+                    ? renderEvalTokens(l.badgeText, {
                         isAbsent: l.isAbsent,
                         numericGrade: isDescSub ? null : l.numericGrade,
-                        isQualifier: !isDescSub && l.numericGrade == null && !l.isAbsent && canonicalQualifier(l.badgeText) != null,
-                        isDescriptor: !l.isAbsent && (isDescSub || (l.numericGrade == null && canonicalQualifier(l.badgeText) == null)),
+                        isDescriptorSubject: isDescSub,
                         small: true
                       })
                     : "";
@@ -1421,14 +1464,11 @@
     } else if (ld.detail) {
       const d = ld.detail;
       const evalStr = String(d.evaluation || "").trim();
-      const isAbsEval = evalStr.toLowerCase() === "a";
-      const isNumEval = /^\d+([.,]\d+)?$/.test(evalStr);
       const evalBadge = evalStr
-        ? renderEvalBadge(isAbsEval ? "Evaluare: ABS" : `Evaluare: ${evalStr}`, {
-            isAbsent: isAbsEval,
-            numericGrade: isNumEval ? parseFloat(evalStr.replace(",", ".")) : null,
-            isQualifier: canonicalQualifier(evalStr) != null,
-            isDescriptor: !isAbsEval && !isNumEval && canonicalQualifier(evalStr) == null
+        ? renderEvalTokens(evalStr, {
+            isDescriptorSubject: isDescriptorOnlySubject(l.subject),
+            prefix: "Evaluare: ",
+            wrap: false
           })
         : "";
       const tags = [

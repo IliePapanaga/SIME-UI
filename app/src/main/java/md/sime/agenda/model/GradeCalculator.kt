@@ -59,6 +59,15 @@ object GradeCalculator {
     fun isQualifierSubject(subject: SubjectGrades): Boolean =
         getEvaluationType(subject) == SubjectEvaluationType.QUALIFIER
 
+    fun parseEvaluationTokens(raw: String?): List<String> =
+        raw.orEmpty()
+            .split("/")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+    fun isAbsentToken(token: String): Boolean =
+        token.trim().equals("a", ignoreCase = true)
+
     fun canonicalQualifier(raw: String): String? {
         val norm = normalizeSubject(raw)
         return when {
@@ -273,57 +282,66 @@ object GradeCalculator {
         // 1. Add dated lesson events from Agenda FullCalendar (numeric grades & qualifiers)
         val seenKeys = mutableSetOf<String>()
         scheduleEvents
-            .filter { it.dateIso.isNotBlank() && !it.isAbsent && (it.numericGrade != null || !it.badgeText.isNullOrBlank()) }
+            .filter { it.dateIso.isNotBlank() && (it.numericGrade != null || !it.badgeText.isNullOrBlank()) }
             .sortedWith(compareBy<LessonEvent> { it.dateIso }.thenBy { it.periodNumber })
             .forEach { ev ->
                 val subjKey = normalizeSubject(ev.subject)
-                val grade = ev.numericGrade
-                val qualifier = if (grade == null) ev.badgeText?.let { canonicalQualifier(it) } else null
-                if (grade == null && qualifier == null) return@forEach
-                val tokenKey = grade?.toString() ?: qualifier.orEmpty()
-                val dedupKey = "$subjKey|${ev.dateDisplay}|$tokenKey|${ev.periodNumber}"
-                if (seenKeys.add(dedupKey)) {
-                    poolBySubject.getOrPut(subjKey) { mutableListOf() }.add(
-                        DatedOccurrence(
-                            subjectKey = subjKey,
-                            grade = grade,
-                            qualifier = qualifier,
-                            dateDisplay = ev.dateDisplay,
-                            dateIso = ev.dateIso,
-                            periodNumber = ev.periodNumber,
-                            lessonId = ev.id,
-                            detailUrl = ev.detailUrl
+                val nonAbsTokens = parseEvaluationTokens(ev.badgeText).filterNot(::isAbsentToken)
+                val tokens = if (nonAbsTokens.isNotEmpty()) {
+                    nonAbsTokens
+                } else {
+                    listOfNotNull(ev.numericGrade?.toString())
+                }
+                for (tok in tokens) {
+                    val grade = tok.toIntOrNull()
+                    val qualifier = if (grade == null) canonicalQualifier(tok) else null
+                    if (grade == null && qualifier == null) continue
+                    val tokenKey = grade?.toString() ?: qualifier.orEmpty()
+                    val dedupKey = "$subjKey|${ev.dateDisplay}|$tokenKey|${ev.periodNumber}"
+                    if (seenKeys.add(dedupKey)) {
+                        poolBySubject.getOrPut(subjKey) { mutableListOf() }.add(
+                            DatedOccurrence(
+                                subjectKey = subjKey,
+                                grade = grade,
+                                qualifier = qualifier,
+                                dateDisplay = ev.dateDisplay,
+                                dateIso = ev.dateIso,
+                                periodNumber = ev.periodNumber,
+                                lessonId = ev.id,
+                                detailUrl = ev.detailUrl
+                            )
                         )
-                    )
+                    }
                 }
             }
 
         // 2. Add any RecentEvaluations not already represented in scheduleEvents
         recentEvaluations.forEach { eval ->
-            val rawGrade = eval.grade.trim()
-            val grade = rawGrade.toIntOrNull()
-            val qualifier = if (grade == null) canonicalQualifier(rawGrade) else null
-            if (grade == null && qualifier == null) return@forEach
             val subjKey = normalizeSubject(eval.subject)
             val dateIso = parseDisplayDateToIso(eval.date) ?: return@forEach
             val existingList = poolBySubject.getOrPut(subjKey) { mutableListOf() }
-            val alreadyExists = existingList.any {
-                it.dateDisplay == eval.date.trim() &&
-                    ((grade != null && it.grade == grade) || (qualifier != null && it.qualifier == qualifier))
-            }
-            if (!alreadyExists) {
-                existingList.add(
-                    DatedOccurrence(
-                        subjectKey = subjKey,
-                        grade = grade,
-                        qualifier = qualifier,
-                        dateDisplay = eval.date.trim(),
-                        dateIso = dateIso,
-                        periodNumber = null,
-                        lessonId = null,
-                        detailUrl = null
+            for (rawGrade in parseEvaluationTokens(eval.grade).filterNot(::isAbsentToken)) {
+                val grade = rawGrade.toIntOrNull()
+                val qualifier = if (grade == null) canonicalQualifier(rawGrade) else null
+                if (grade == null && qualifier == null) continue
+                val alreadyExists = existingList.any {
+                    it.dateDisplay == eval.date.trim() &&
+                        ((grade != null && it.grade == grade) || (qualifier != null && it.qualifier == qualifier))
+                }
+                if (!alreadyExists) {
+                    existingList.add(
+                        DatedOccurrence(
+                            subjectKey = subjKey,
+                            grade = grade,
+                            qualifier = qualifier,
+                            dateDisplay = eval.date.trim(),
+                            dateIso = dateIso,
+                            periodNumber = null,
+                            lessonId = null,
+                            detailUrl = null
+                        )
                     )
-                )
+                }
             }
         }
 

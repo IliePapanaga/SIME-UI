@@ -208,19 +208,31 @@ fun HomeScreen(
                                         )
                                     }
                                 }
-                                if (!lesson.badgeText.isNullOrBlank()) {
+                                val parsedTokens = GradeCalculator.parseEvaluationTokens(lesson.badgeText)
+                                val evalTokens = if (lesson.isAbsent && parsedTokens.none { GradeCalculator.isAbsentToken(it) }) {
+                                    listOf("a") + parsedTokens
+                                } else {
+                                    parsedTokens
+                                }
+                                if (evalTokens.isNotEmpty()) {
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    val isQual = lesson.numericGrade == null &&
-                                        !lesson.isAbsent &&
-                                        GradeCalculator.canonicalQualifier(lesson.badgeText) != null
-                                    val isDesc = lesson.numericGrade == null && !lesson.isAbsent && !isQual
-                                    EvaluationBadge(
-                                        text = if (lesson.isAbsent) "ABS" else lesson.badgeText,
-                                        isAbsent = lesson.isAbsent,
-                                        numericGrade = lesson.numericGrade,
-                                        isQualifier = isQual,
-                                        isDescriptor = isDesc
-                                    )
+                                    val isDescSub = GradeCalculator.isDescriptorOnlySubject(lesson.subject)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        evalTokens.forEach { tok ->
+                                            val isAbsTok = GradeCalculator.isAbsentToken(tok)
+                                            val numTok = if (!isAbsTok && !isDescSub) tok.toIntOrNull() else null
+                                            val isQual = !isAbsTok && !isDescSub && numTok == null &&
+                                                GradeCalculator.canonicalQualifier(tok) != null
+                                            val isDesc = !isAbsTok && (isDescSub || (numTok == null && !isQual))
+                                            EvaluationBadge(
+                                                text = if (isAbsTok) "ABS" else tok,
+                                                isAbsent = isAbsTok,
+                                                numericGrade = numTok,
+                                                isQualifier = isQual,
+                                                isDescriptor = isDesc
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             if (idx < previewLessons.lastIndex) {

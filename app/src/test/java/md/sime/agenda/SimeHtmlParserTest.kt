@@ -203,4 +203,62 @@ class SimeHtmlParserTest {
         assertEquals("Read handout", eng.homeworkSnippet)
         assertEquals(GradeCalculator.normalizeSubject("Educaţie"), GradeCalculator.normalizeSubject("Educație"))
     }
+
+    @Test
+    fun parseCalendarEventsJson_andLessonDetail_handleCompositeAbsenceAndGrade() {
+        val json = """
+            [
+              {
+                "start": "2026-11-06T12:30:00",
+                "end": "2026-11-06T13:15:00",
+                "title": "<div class=\"lesson-card\"><div class=\"lesson-left\"><div class=\"lesson-order\">5</div><div class=\"lesson-time\"><span>12:30</span><span>13:15</span></div></div><div class=\"lesson-right\"><div class=\"lesson-line1\"><span class=\"lesson-text-wrap\">Biologie</span></div><div class=\"lesson-line2\"><span class=\"lesson-teacher\">Prof. X</span><span class=\"lesson-grade\">a/10</span></div></div></div>",
+                "url": ""
+              }
+            ]
+        """.trimIndent()
+
+        val events = SimeHtmlParser.parseCalendarEventsJson(json)
+        assertEquals(1, events.size)
+        val bio = events[0]
+        assertTrue(bio.isAbsent)
+        assertEquals(10, bio.numericGrade)
+        assertEquals("a/10", bio.badgeText)
+
+        val detailHtml = """
+            <div class="lesson-view">
+              <div class="lesson-hero-badge">5</div>
+              <div class="lesson-hero-title">Biologie</div>
+              <div class="lesson-hero-date"><span>06.11.2026</span></div>
+              <div class="card-section">
+                <h3>Mesajul profesorului</h3>
+                <p class="lesson-text">Nota / absență</p>
+                <span class="evaluation-badge">a/10</span>
+              </div>
+            </div>
+        """.trimIndent()
+        val detail = SimeHtmlParser.parseLessonDetailPage(detailHtml)
+        assertEquals("a/10", detail.evaluation)
+
+        val mergedJson = """
+            [
+              {
+                "start": "2026-11-06T12:30:00",
+                "end": "2026-11-06T13:15:00",
+                "title": "<div class=\"lesson-card\"><div class=\"lesson-left\"><div class=\"lesson-order\">5</div><div class=\"lesson-time\"><span>12:30</span><span>13:15</span></div></div><div class=\"lesson-right\"><div class=\"lesson-line1\"><span class=\"lesson-text-wrap\">Biologie</span></div><div class=\"lesson-line2\"><span class=\"lesson-teacher\">Prof. X</span><span class=\"lesson-grade\">10</span></div></div></div>",
+                "url": ""
+              },
+              {
+                "start": "2026-11-06T12:30:00",
+                "end": "2026-11-06T13:15:00",
+                "title": "<div class=\"lesson-card\"><div class=\"lesson-left\"><div class=\"lesson-order\">5</div><div class=\"lesson-time\"><span>12:30</span><span>13:15</span></div></div><div class=\"lesson-right\"><div class=\"lesson-line1\"><span class=\"lesson-text-wrap\">Biologie</span></div><div class=\"lesson-line2\"><span class=\"lesson-teacher\">Prof. X</span><span class=\"lesson-grade\">a</span></div></div></div>",
+                "url": ""
+              }
+            ]
+        """.trimIndent()
+        val mergedEvents = SimeHtmlParser.parseCalendarEventsJson(mergedJson)
+        assertEquals(1, mergedEvents.size)
+        assertTrue(mergedEvents[0].isAbsent)
+        assertEquals(10, mergedEvents[0].numericGrade)
+        assertEquals("10/a", mergedEvents[0].badgeText)
+    }
 }
