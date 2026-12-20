@@ -13,11 +13,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +31,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.EventBusy
 import androidx.compose.material.icons.outlined.Home
@@ -41,8 +48,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -64,18 +70,38 @@ import md.sime.agenda.model.ThemeMode
 import md.sime.agenda.notifications.NotificationHelper
 import md.sime.agenda.ui.AppTab
 import md.sime.agenda.ui.MainViewModel
+import md.sime.agenda.ui.components.GlassAvatarPill
+import md.sime.agenda.ui.components.GlassIconButton
 import md.sime.agenda.ui.components.HairlineDivider
 import md.sime.agenda.ui.components.PillToggle
-import md.sime.agenda.ui.components.liquidGlass
+import md.sime.agenda.ui.components.liquidGlassControl
 import md.sime.agenda.ui.screens.AbsencesScreen
 import md.sime.agenda.ui.screens.DossierSheet
 import md.sime.agenda.ui.screens.GradesScreen
 import md.sime.agenda.ui.screens.HomeScreen
+import md.sime.agenda.ui.screens.LessonDetailSheet
 import md.sime.agenda.ui.screens.LoginScreen
 import md.sime.agenda.ui.screens.MessagesScreen
 import md.sime.agenda.ui.screens.ScheduleScreen
 import md.sime.agenda.ui.theme.SimeAgendaTheme
 import md.sime.agenda.ui.theme.SimeTheme
+import java.time.LocalDate
+
+private val RO_DAYS_FULL = listOf(
+    "Duminică", "Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă"
+)
+
+private val RO_MONTHS_LOWER = listOf(
+    "ianuarie", "februarie", "martie", "aprilie", "mai", "iunie",
+    "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie"
+)
+
+private fun formatRomanianTodaySubtitle(): String {
+    val today = LocalDate.now()
+    val dayName = RO_DAYS_FULL[today.dayOfWeek.value % 7]
+    val monthName = RO_MONTHS_LOWER[today.monthValue - 1]
+    return "$dayName, ${today.dayOfMonth} $monthName"
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -91,7 +117,7 @@ class MainActivity : ComponentActivity() {
             val darkBars = when (themeMode) {
                 ThemeMode.SYSTEM -> systemDark
                 ThemeMode.LIGHT -> false
-                ThemeMode.AMOLED, ThemeMode.DARK -> true
+                ThemeMode.DARK -> true
             }
 
             LaunchedEffect(darkBars) {
@@ -184,14 +210,41 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
     val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
 
     val colors = SimeTheme.colors
+    val isModalOpen = showDossierSheet || lessonDetailState != null
+    val modalBlurRadius by animateDpAsState(
+        targetValue = if (isModalOpen) 14.dp else 0.dp,
+        label = "modalBlur"
+    )
+    val contentBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && modalBlurRadius > 0.dp) {
+        Modifier.blur(radius = modalBlurRadius)
+    } else {
+        Modifier
+    }
 
-    Scaffold(
-        containerColor = colors.background,
-        topBar = {
+    val profile = snapshot?.profile
+    val subtitle = when (selectedTab) {
+        AppTab.HOME -> formatRomanianTodaySubtitle()
+        AppTab.SCHEDULE -> profile?.className?.takeIf { it.isNotBlank() }?.let { "Clasa $it" } ?: "Săptămânal"
+        AppTab.GRADES -> "Semestrul ${if (selectedSemester == 1) "I" else "II"}"
+        AppTab.ABSENCES -> profile?.className?.takeIf { it.isNotBlank() }?.let { "Clasa $it" } ?: "Situație semestrială"
+        AppTab.MESSAGES -> profile?.shortName?.ifBlank { profile.fullName }?.ifBlank { "Profesori" } ?: "Profesori"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
+        // Layer 1: TopBar + Tab Content (blurred on API 31+ when a modal sheet is open)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(contentBlurModifier)
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.background)
+                    .background(colors.glassTopbarBg)
                     .statusBarsPadding()
             ) {
                 Row(
@@ -201,13 +254,15 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        val classSuffix = snapshot?.profile?.className?.takeIf { it.isNotBlank() }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
+                    ) {
                         Text(
-                            text = if (classSuffix != null) "AGENDA  ·  $classSuffix" else "AGENDA",
-                            color = colors.textMuted,
-                            fontSize = 10.sp,
-                            letterSpacing = 1.4.sp,
+                            text = subtitle,
+                            color = colors.textSecondary,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -216,9 +271,11 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
                         Text(
                             text = selectedTab.label,
                             color = colors.textPrimary,
-                            fontSize = 22.sp,
-                            letterSpacing = (-0.4).sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 30.sp,
+                            letterSpacing = (-0.65).sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -226,50 +283,39 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (isSyncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 1.8.dp,
-                                color = colors.textPrimary
-                            )
-                        } else {
-                            IconButton(
-                                onClick = { viewModel.refresh(prefetchCalendar = true) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
+                        GlassIconButton(
+                            onClick = { viewModel.refresh(prefetchCalendar = true) },
+                            enabled = !isSyncing,
+                            contentDescription = "Actualizează"
+                        ) {
+                            if (isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 1.8.dp,
+                                    color = colors.textPrimary
+                                )
+                            } else {
                                 Icon(
                                     imageVector = Icons.Outlined.Refresh,
                                     contentDescription = "Actualizează",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(19.dp)
+                                    tint = colors.textPrimary,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
 
-                        val initials = snapshot?.profile?.initials?.ifBlank { "AE" } ?: "AE"
-                        val classLabel = snapshot?.profile?.className.orEmpty()
-                        Box(
-                            modifier = Modifier
-                                .liquidGlass(
-                                    shape = RoundedCornerShape(10.dp),
-                                    backgroundColor = colors.surface
-                                )
-                                .clickable { viewModel.openDossierSheet() }
-                                .padding(horizontal = 11.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = if (classLabel.isNotBlank()) "$initials · $classLabel" else initials,
-                                color = colors.textPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        val initials = profile?.initials?.ifBlank { "AE" } ?: "AE"
+                        val classLabel = profile?.className?.takeIf { it.isNotBlank() }
+                        GlassAvatarPill(
+                            initials = initials,
+                            label = classLabel,
+                            onClick = viewModel::openDossierSheet
+                        )
                     }
                 }
 
                 val studentOpts = snapshot?.studentOptions.orEmpty()
                 if (studentOpts.size > 1) {
-                    HairlineDivider()
                     val formattedNames = studentOpts.map { opt ->
                         opt.name.trim().lowercase().split(Regex("\\s+"))
                             .filter { it.isNotBlank() }
@@ -284,7 +330,7 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -308,28 +354,35 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
                 }
 
                 if (!syncError.isNullOrBlank()) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(colors.gradeLow.copy(alpha = 0.12f))
-                            .clickable { viewModel.dismissSyncError() }
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                     ) {
-                        Text(
-                            text = syncError ?: "",
-                            color = colors.gradeLow,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Închide",
-                            color = colors.textSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.badgeLowBg)
+                                .clickable { viewModel.dismissSyncError() }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = syncError ?: "",
+                                color = colors.badgeLowText,
+                                fontSize = 12.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Închide",
+                                color = colors.badgeLowText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
 
@@ -359,147 +412,145 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
                         Text(
                             text = verLabel,
                             color = colors.textPrimary,
-                            fontSize = 12.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Instalează ›",
-                            color = colors.gradeLowMid,
-                            fontSize = 12.sp,
+                            color = colors.badgeQualText,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
+
                 HairlineDivider()
             }
-        },
-        bottomBar = {
-            Column(
+
+            Box(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .background(colors.surface)
-                    .navigationBarsPadding()
             ) {
-                HairlineDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppTab.entries.forEach { tab ->
-                        val selected = selectedTab == tab
-                        val icon = when (tab) {
-                            AppTab.HOME -> Icons.Outlined.Home
-                            AppTab.SCHEDULE -> Icons.Outlined.CalendarToday
-                            AppTab.GRADES -> Icons.Outlined.School
-                            AppTab.ABSENCES -> Icons.Outlined.EventBusy
-                            AppTab.MESSAGES -> Icons.Outlined.MailOutline
+                when (selectedTab) {
+                    AppTab.HOME -> HomeScreen(
+                        snapshot = snapshot,
+                        scheduleEvents = scheduleEvents,
+                        liveOverallAverage = liveOverallAverage,
+                        selectedSemester = selectedSemester,
+                        completedHomeworkIds = completedHomeworkIds,
+                        onToggleHomework = viewModel::toggleHomeworkDone,
+                        onJumpToScheduleDate = { dateIso, subj ->
+                            viewModel.jumpToScheduleDate(dateIso, subj, openDetailAutomatically = subj != null)
+                        },
+                        onOpenGrades = { viewModel.selectTab(AppTab.GRADES) },
+                        onOpenAbsences = { viewModel.selectTab(AppTab.ABSENCES) },
+                        onOpenLessonDetail = viewModel::openLessonDetail
+                    )
+                    AppTab.SCHEDULE -> ScheduleScreen(
+                        scheduleEvents = scheduleEvents,
+                        selectedDateIso = selectedScheduleDateIso,
+                        highlightedSubject = highlightedSubject,
+                        onSelectDate = viewModel::selectScheduleDate,
+                        onOpenLessonDetail = viewModel::openLessonDetail
+                    )
+                    AppTab.GRADES -> GradesScreen(
+                        snapshot = snapshot,
+                        selectedSemester = selectedSemester,
+                        simulatedMarks = simulatedMarks,
+                        simulatedQualifiers = simulatedQualifiers,
+                        liveOverallAverage = liveOverallAverage,
+                        onSelectSemester = viewModel::selectSemester,
+                        onAddSimulatedMark = viewModel::addSimulatedMark,
+                        onRemoveLastSimulatedMark = viewModel::removeLastSimulatedMark,
+                        onAddSimulatedQualifier = viewModel::addSimulatedQualifier,
+                        onRemoveLastSimulatedQualifier = viewModel::removeLastSimulatedQualifier,
+                        onResetSimulatedMarks = viewModel::resetSimulatedMarks,
+                        onJumpToScheduleDate = { dateIso, subj ->
+                            viewModel.jumpToScheduleDate(dateIso, subj, openDetailAutomatically = true)
                         }
-                        val tabBg = if (selected) {
-                            if (colors.isDark) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f)
-                            else colors.surfaceElevated
-                        } else {
-                            androidx.compose.ui.graphics.Color.Transparent
+                    )
+                    AppTab.ABSENCES -> AbsencesScreen(
+                        snapshot = snapshot,
+                        sortMode = absenceSortMode,
+                        filterMode = absenceFilterMode,
+                        onSelectSortMode = viewModel::setAbsenceSortMode,
+                        onSelectFilterMode = viewModel::setAbsenceFilterMode,
+                        onJumpToScheduleDate = { dateIso, subj ->
+                            viewModel.jumpToScheduleDate(dateIso, subj, openDetailAutomatically = false)
                         }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(tabBg, RoundedCornerShape(10.dp))
-                                .clickable { viewModel.selectTab(tab) }
-                                .padding(vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = tab.label,
-                                tint = if (selected) colors.textPrimary else colors.textMuted,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = tab.label,
-                                color = if (selected) colors.textPrimary else colors.textMuted,
-                                fontSize = 10.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1
-                            )
+                    )
+                    AppTab.MESSAGES -> MessagesScreen(
+                        snapshot = snapshot,
+                        hasNotificationPermission = hasNotifPermission,
+                        onRequestNotificationPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                        onJumpToScheduleDate = { dateIso, subj ->
+                            viewModel.jumpToScheduleDate(dateIso, subj, openDetailAutomatically = subj != null)
                         }
-                    }
+                    )
                 }
             }
         }
-    ) { innerPadding ->
-        Box(
+
+        // Layer 2: Floating Liquid Glass Capsule Bottom Navigation
+        val capsuleShape = RoundedCornerShape(999.dp)
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .navigationBarsPadding()
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .then(contentBlurModifier)
+                .liquidGlassControl(shape = capsuleShape)
+                .padding(horizontal = 5.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            when (selectedTab) {
-                AppTab.HOME -> HomeScreen(
-                    snapshot = snapshot,
-                    scheduleEvents = scheduleEvents,
-                    liveOverallAverage = liveOverallAverage,
-                    completedHomeworkIds = completedHomeworkIds,
-                    onToggleHomework = viewModel::toggleHomeworkDone,
-                    onJumpToScheduleDate = { dateIso, subj ->
-                        viewModel.jumpToScheduleDate(dateIso, subj, openDetailAutomatically = subj != null)
-                    },
-                    onOpenGrades = { viewModel.selectTab(AppTab.GRADES) },
-                    onOpenAbsences = { viewModel.selectTab(AppTab.ABSENCES) },
-                    onOpenLessonDetail = viewModel::openLessonDetail
-                )
-                AppTab.SCHEDULE -> ScheduleScreen(
-                    scheduleEvents = scheduleEvents,
-                    selectedDateIso = selectedScheduleDateIso,
-                    highlightedSubject = highlightedSubject,
-                    lessonDetailState = lessonDetailState,
-                    onSelectDate = viewModel::selectScheduleDate,
-                    onOpenLessonDetail = viewModel::openLessonDetail,
-                    onDismissLessonDetail = viewModel::closeLessonDetail
-                )
-                AppTab.GRADES -> GradesScreen(
-                    snapshot = snapshot,
-                    selectedSemester = selectedSemester,
-                    simulatedMarks = simulatedMarks,
-                    simulatedQualifiers = simulatedQualifiers,
-                    liveOverallAverage = liveOverallAverage,
-                    onSelectSemester = viewModel::selectSemester,
-                    onAddSimulatedMark = viewModel::addSimulatedMark,
-                    onRemoveLastSimulatedMark = viewModel::removeLastSimulatedMark,
-                    onAddSimulatedQualifier = viewModel::addSimulatedQualifier,
-                    onRemoveLastSimulatedQualifier = viewModel::removeLastSimulatedQualifier,
-                    onResetSimulatedMarks = viewModel::resetSimulatedMarks,
-                    onJumpToScheduleDate = { dateIso, subj ->
-                        viewModel.jumpToScheduleDate(dateIso, subj, openDetailAutomatically = true)
-                    }
-                )
-                AppTab.ABSENCES -> AbsencesScreen(
-                    snapshot = snapshot,
-                    sortMode = absenceSortMode,
-                    filterMode = absenceFilterMode,
-                    onSelectSortMode = viewModel::setAbsenceSortMode,
-                    onSelectFilterMode = viewModel::setAbsenceFilterMode,
-                    onJumpToScheduleDate = { dateIso, subj ->
-                        viewModel.jumpToScheduleDate(dateIso, subj, openDetailAutomatically = false)
-                    }
-                )
-                AppTab.MESSAGES -> MessagesScreen(
-                    snapshot = snapshot,
-                    hasNotificationPermission = hasNotifPermission,
-                    onRequestNotificationPermission = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    },
-                    onJumpToScheduleDate = { dateIso, subj ->
-                        viewModel.jumpToScheduleDate(dateIso, subj, openDetailAutomatically = subj != null)
-                    }
-                )
+            AppTab.entries.forEach { tab ->
+                val selected = selectedTab == tab
+                val icon = when (tab) {
+                    AppTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+                    AppTab.SCHEDULE -> if (selected) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarToday
+                    AppTab.GRADES -> if (selected) Icons.Filled.School else Icons.Outlined.School
+                    AppTab.ABSENCES -> if (selected) Icons.Filled.EventBusy else Icons.Outlined.EventBusy
+                    AppTab.MESSAGES -> if (selected) Icons.Filled.Mail else Icons.Outlined.MailOutline
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(capsuleShape)
+                        .then(
+                            if (selected) Modifier.background(colors.glassActivePill, capsuleShape)
+                            else Modifier
+                        )
+                        .clickable { viewModel.selectTab(tab) }
+                        .padding(vertical = 7.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = tab.label,
+                        tint = if (selected) colors.textPrimary else colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = tab.label,
+                        color = if (selected) colors.textPrimary else colors.textSecondary,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -521,6 +572,14 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
             onLogoutKeepQuickLogin = { viewModel.logout(forgetSavedCredentials = false) },
             onLogoutForgetAll = { viewModel.logout(forgetSavedCredentials = true) },
             onDismiss = viewModel::closeDossierSheet
+        )
+    }
+
+    val currentLessonDetail = lessonDetailState
+    if (currentLessonDetail != null) {
+        LessonDetailSheet(
+            state = currentLessonDetail,
+            onDismiss = viewModel::closeLessonDetail
         )
     }
 }

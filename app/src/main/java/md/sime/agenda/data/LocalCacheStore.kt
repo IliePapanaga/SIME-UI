@@ -31,7 +31,14 @@ class LocalCacheStore(context: Context) {
         prefs.edit().putString(KEY_THEME_MODE, mode.id).apply()
     }
 
-    fun getThemeMode(): ThemeMode = ThemeMode.fromId(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.id))
+    fun getThemeMode(): ThemeMode {
+        val raw = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.id)
+        val resolved = ThemeMode.fromId(raw)
+        if (raw?.trim()?.lowercase() == "amoled") {
+            prefs.edit().putString(KEY_THEME_MODE, ThemeMode.DARK.id).apply()
+        }
+        return resolved
+    }
 
     fun saveLastMainPageUrl(url: String) {
         prefs.edit().putString(KEY_LAST_MAIN_URL, url).apply()

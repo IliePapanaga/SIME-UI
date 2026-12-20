@@ -2,7 +2,6 @@ package md.sime.agenda.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,10 +11,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,10 +33,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,10 +51,10 @@ import md.sime.agenda.model.PortalSnapshot
 import md.sime.agenda.model.SubjectEvaluationType
 import md.sime.agenda.model.SubjectGrades
 import md.sime.agenda.ui.components.EvaluationBadge
+import md.sime.agenda.ui.components.GlassPillButton
 import md.sime.agenda.ui.components.HairlineDivider
 import md.sime.agenda.ui.components.SegmentedGlassToggle
 import md.sime.agenda.ui.components.SimeCard
-import md.sime.agenda.ui.components.liquidGlass
 import md.sime.agenda.ui.theme.SimeTheme
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -92,14 +99,21 @@ fun GradesScreen(
     val hasAnySimulated = simulatedMarks.values.any { it.isNotEmpty() } ||
         simulatedQualifiers.values.any { it.isNotEmpty() }
 
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 12.dp,
+            bottom = 96.dp + navBottomPadding
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Semester Switcher + Portfolio Overall Average Summary
+        // Semester Switcher + Hero Overall Average Summary
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SegmentedGlassToggle(
@@ -110,7 +124,9 @@ fun GradesScreen(
 
                 SimeCard(
                     isHighlighted = hasAnySimulated,
-                    contentPadding = PaddingValues(16.dp)
+                    borderColor = if (hasAnySimulated) colors.cardBorderSim else null,
+                    cornerRadius = 24.dp,
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -119,10 +135,9 @@ fun GradesScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (hasAnySimulated) "MEDIA GENERALĂ · SIMULARE" else "MEDIA GENERALĂ · LIVE",
-                                color = colors.textMuted,
-                                fontSize = 10.sp,
-                                letterSpacing = 1.3.sp,
+                                text = if (hasAnySimulated) "Media generală (simulare)" else "Media generală",
+                                color = colors.textSecondary,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -136,14 +151,14 @@ fun GradesScreen(
                                     (it.teza != null || !it.tezaRaw?.replace('\u00A0', ' ')?.trim().isNullOrBlank())
                             }
                             val tezaPart = when {
-                                tezaCount == 1 -> "  ·  1 teză"
-                                tezaCount > 1 -> "  ·  $tezaCount teze"
+                                tezaCount == 1 -> " · 1 teză"
+                                tezaCount > 1 -> " · $tezaCount teze"
                                 else -> ""
                             }
                             Text(
-                                text = "$totalGrades evaluări$tezaPart  ·  $gradedCount discipline cu medie",
-                                color = colors.textSecondary,
-                                fontSize = 12.sp
+                                text = "$totalGrades evaluări$tezaPart · $gradedCount discipline",
+                                color = colors.textMuted,
+                                fontSize = 13.sp
                             )
                         }
 
@@ -151,15 +166,20 @@ fun GradesScreen(
 
                         Text(
                             text = GradeCalculator.formatAverage(liveOverallAverage),
-                            color = if (hasAnySimulated) colors.gradeLowMid else colors.textPrimary,
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Light
+                            style = TextStyle(
+                                color = if (hasAnySimulated) colors.badgeQualText else colors.textPrimary,
+                                fontSize = 40.sp,
+                                lineHeight = 42.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-1.5).sp,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                     HairlineDivider()
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -167,8 +187,11 @@ fun GradesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isSimulatorMode) "Simulator: adaugă note sau calificative"
-                            else "Apasă pe o notă pentru a deschide lecția",
+                            text = if (isSimulatorMode) {
+                                "Adaugă note pentru a vedea impactul asupra mediei"
+                            } else {
+                                "Apasă pe o notă datată pentru a deschide lecția"
+                            },
                             color = colors.textMuted,
                             fontSize = 12.sp,
                             modifier = Modifier.weight(1f)
@@ -181,32 +204,20 @@ fun GradesScreen(
                             if (hasAnySimulated) {
                                 Text(
                                     text = "Resetează",
-                                    color = colors.gradeLow,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    color = colors.badgeLowText,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(RoundedCornerShape(8.dp))
                                         .clickable { onResetSimulatedMarks(null) }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .liquidGlass(
-                                        shape = RoundedCornerShape(7.dp),
-                                        backgroundColor = colors.surfaceElevated,
-                                        isHighlighted = isSimulatorMode
-                                    )
-                                    .clickable { isSimulatorMode = !isSimulatorMode }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = if (isSimulatorMode) "Închide simulator" else "Simulare medie",
-                                    color = if (isSimulatorMode) colors.gradeLowMid else colors.textPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                            GlassPillButton(
+                                text = if (isSimulatorMode) "Închide simulator" else "Simulare medie",
+                                isSimOn = isSimulatorMode,
+                                onClick = { isSimulatorMode = !isSimulatorMode }
+                            )
                         }
                     }
                 }
@@ -250,8 +261,6 @@ fun GradesScreen(
                 )
             }
         }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 }
 
@@ -276,8 +285,8 @@ private fun SubjectGradesCard(
 
     SimeCard(
         isHighlighted = hasSimulated,
-        borderColor = if (hasSimulated) colors.gradeLowMid.copy(alpha = 0.65f) else colors.border,
-        contentPadding = PaddingValues(14.dp)
+        borderColor = if (hasSimulated) colors.cardBorderSim else null,
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
     ) {
         // Header row: Subject + live average / qualifier summary
         Row(
@@ -289,7 +298,8 @@ private fun SubjectGradesCard(
                 Text(
                     text = subject.subject,
                     color = colors.textPrimary,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
+                    letterSpacing = (-0.25).sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (!subject.officialAverage.isNullOrBlank()) {
@@ -297,20 +307,19 @@ private fun SubjectGradesCard(
                     Text(
                         text = "Medie oficială: ${subject.officialAverage}",
                         color = colors.textSecondary,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
             when (evaluationType) {
                 SubjectEvaluationType.QUALIFIER -> {
                     if (!qualifierSummary.isNullOrBlank()) {
                         EvaluationBadge(
                             text = qualifierSummary,
-                            isQualifier = true,
-                            fontSize = 13.sp
+                            isQualifier = true
                         )
                     } else {
                         Text(
@@ -324,15 +333,14 @@ private fun SubjectGradesCard(
                 SubjectEvaluationType.DESCRIPTOR_ONLY -> {
                     EvaluationBadge(
                         text = "Descriptori",
-                        isDescriptor = true,
-                        fontSize = 11.sp
+                        isDescriptor = true
                     )
                 }
                 SubjectEvaluationType.NUMERIC -> {
                     if (subject.liveAverage != null) {
                         EvaluationBadge(
                             text = GradeCalculator.formatAverage(subject.liveAverage),
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             paddingValues = PaddingValues(horizontal = 11.dp, vertical = 5.dp)
                         )
                     } else {
@@ -352,11 +360,11 @@ private fun SubjectGradesCard(
         val realGrades = subject.datedGrades.filterNot { it.isSimulated }
         val simGrades = subject.datedGrades.filter { it.isSimulated }
 
-        // Prominent Graded Glass Keycaps (real grades, Teză keycap, then simulated grades)
+        // Borderless Tinted Grade Keycaps (real grades, preserved Teză keycap, then dashed simulated keycaps)
         if (subject.datedGrades.isNotEmpty() || tezaDisplay != null) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             HairlineDivider()
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -364,66 +372,76 @@ private fun SubjectGradesCard(
                 val renderGradeKeycap: @Composable (DatedGrade) -> Unit = { dg ->
                     val isClickable = dg.isSimulated || !dg.dateIso.isNullOrBlank()
                     val numVal = dg.numericValue
-                    val (keycapBg, keycapBorder, valueColor) = when {
-                        evaluationType == SubjectEvaluationType.DESCRIPTOR_ONLY -> Triple(
-                            if (colors.isDark) Color(0xFFA5B4FC).copy(alpha = 0.17f) else Color(0xFF4F46E5).copy(alpha = 0.11f),
-                            if (colors.isDark) Color(0xFFA5B4FC).copy(alpha = 0.50f) else Color(0xFF4F46E5).copy(alpha = 0.42f),
-                            if (colors.isDark) Color(0xFFC7D2FE) else Color(0xFF3730A3)
-                        )
-                        dg.isSimulated -> Triple(
-                            colors.surfaceElevated,
-                            colors.gradeLowMid,
-                            colors.gradeLowMid
-                        )
-                        numVal != null && numVal >= 9 -> Triple(
-                            if (colors.isDark) Color(0xFFDEBC85).copy(alpha = 0.18f) else Color(0xFFA6762E).copy(alpha = 0.14f),
-                            if (colors.isDark) Color(0xFFE4C38C).copy(alpha = 0.58f) else Color(0xFF9A6E32).copy(alpha = 0.48f),
-                            if (colors.isDark) Color(0xFFF9E8C9) else Color(0xFF6E4711)
-                        )
-                        numVal != null && numVal >= 7 -> Triple(
-                            if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.15f) else Color(0xFF0F172A).copy(alpha = 0.09f),
-                            if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.45f) else Color(0xFF0F172A).copy(alpha = 0.30f),
-                            if (colors.isDark) Color.White else Color(0xFF0F172A)
-                        )
-                        numVal != null -> Triple(
-                            colors.gradeLow.copy(alpha = if (colors.isDark) 0.17f else 0.11f),
-                            colors.gradeLow.copy(alpha = if (colors.isDark) 0.55f else 0.44f),
-                            if (colors.isDark) Color(0xFFFFB4B4) else Color(0xFF991B1B)
-                        )
-                        else -> Triple(
-                            colors.gradeLowMid.copy(alpha = if (colors.isDark) 0.20f else 0.14f),
-                            colors.gradeLowMid.copy(alpha = if (colors.isDark) 0.62f else 0.52f),
-                            if (colors.isDark) Color(0xFFF3D9B1) else Color(0xFF784F14)
-                        )
+                    val (keycapBg, valueColor) = when {
+                        evaluationType == SubjectEvaluationType.DESCRIPTOR_ONLY ->
+                            colors.badgeDescBg to colors.badgeDescText
+                        dg.isSimulated ->
+                            Color.Transparent to colors.badgeQualText
+                        numVal != null && numVal >= 9 ->
+                            colors.badgeHighBg to colors.badgeHighText
+                        numVal != null && numVal >= 7 ->
+                            colors.badgeMidBg to colors.badgeMidText
+                        numVal != null ->
+                            colors.badgeLowBg to colors.badgeLowText
+                        else ->
+                            colors.badgeQualBg to colors.badgeQualText
                     }
                     val dateLabel = when {
                         dg.isSimulated -> "Sim."
                         !dg.dateDisplay.isNullOrBlank() -> GradeCalculator.formatDisplayToShort(dg.dateDisplay)
                         else -> null
                     }
+                    val keycapShape = RoundedCornerShape(12.dp)
+                    val dashedColor = colors.badgeQualText
 
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(keycapBg, RoundedCornerShape(9.dp))
-                            .border(1.dp, keycapBorder, RoundedCornerShape(9.dp))
+                            .defaultMinSize(minWidth = 48.dp)
+                            .clip(keycapShape)
+                            .background(keycapBg, keycapShape)
+                            .then(
+                                if (dg.isSimulated) {
+                                    Modifier.drawBehind {
+                                        val strokeWidth = 1.5.dp.toPx()
+                                        val inset = strokeWidth / 2f
+                                        val cornerPx = 12.dp.toPx()
+                                        drawRoundRect(
+                                            color = dashedColor,
+                                            topLeft = Offset(inset, inset),
+                                            size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                                            cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                            style = Stroke(
+                                                width = strokeWidth,
+                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .let {
                                 if (isClickable) it.clickable { onGradeClick(dg) } else it
                             }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = dg.rawText,
-                            color = valueColor,
-                            fontSize = if (dg.rawText.length > 3) 13.sp else 16.sp,
-                            fontWeight = FontWeight.Bold
+                            style = TextStyle(
+                                color = valueColor,
+                                fontSize = if (dg.rawText.length > 3) 13.sp else 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.3).sp,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                         if (!dateLabel.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = dateLabel,
                                 color = valueColor.copy(alpha = 0.78f),
-                                fontSize = 10.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -436,83 +454,79 @@ private fun SubjectGradesCard(
                     val tezaNum = subject.teza?.toDouble() ?: tezaDisplay.replace(',', '.').toDoubleOrNull()
                     val (tezaBg, tezaValueColor) = when {
                         evaluationType == SubjectEvaluationType.DESCRIPTOR_ONLY ->
-                            (if (colors.isDark) Color(0xFFA5B4FC).copy(alpha = 0.17f) else Color(0xFF4F46E5).copy(alpha = 0.11f)) to
-                                (if (colors.isDark) Color(0xFFC7D2FE) else Color(0xFF3730A3))
+                            colors.badgeDescBg to colors.badgeDescText
                         tezaNum != null && tezaNum >= 9.0 ->
-                            (if (colors.isDark) Color(0xFFDEBC85).copy(alpha = 0.18f) else Color(0xFFA6762E).copy(alpha = 0.14f)) to
-                                (if (colors.isDark) Color(0xFFF9E8C9) else Color(0xFF6E4711))
+                            colors.badgeHighBg to colors.badgeHighText
                         tezaNum != null && tezaNum >= 7.0 ->
-                            (if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.15f) else Color(0xFF0F172A).copy(alpha = 0.09f)) to
-                                (if (colors.isDark) Color.White else Color(0xFF0F172A))
+                            colors.badgeMidBg to colors.badgeMidText
                         tezaNum != null ->
-                            colors.gradeLow.copy(alpha = if (colors.isDark) 0.17f else 0.11f) to
-                                (if (colors.isDark) Color(0xFFFFB4B4) else Color(0xFF991B1B))
+                            colors.badgeLowBg to colors.badgeLowText
                         else ->
-                            colors.gradeLowMid.copy(alpha = if (colors.isDark) 0.20f else 0.14f) to
-                                (if (colors.isDark) Color(0xFFF3D9B1) else Color(0xFF784F14))
+                            colors.badgeQualBg to colors.badgeQualText
                     }
+                    val tezaShape = RoundedCornerShape(12.dp)
 
-                    Column(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 56.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(tezaBg, RoundedCornerShape(9.dp))
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(
-                                    color = tezaValueColor,
-                                    topLeft = Offset.Zero,
-                                    size = Size(size.width, 2.5.dp.toPx())
-                                )
-                            }
-                            .border(1.5.dp, tezaValueColor, RoundedCornerShape(9.dp))
-                            .padding(horizontal = 13.dp, vertical = 7.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    Surface(
+                        shape = tezaShape,
+                        color = tezaBg,
+                        border = BorderStroke(1.5.dp, tezaValueColor),
+                        modifier = Modifier.defaultMinSize(minWidth = 58.dp)
                     ) {
-                        Text(
-                            text = tezaDisplay,
-                            color = tezaValueColor,
-                            fontSize = if (tezaDisplay.length > 3) 13.sp else 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "TEZĂ",
-                            color = tezaValueColor.copy(alpha = 0.95f),
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.7.sp
-                        )
+                        Column(
+                            modifier = Modifier
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(
+                                        color = tezaValueColor,
+                                        topLeft = Offset.Zero,
+                                        size = Size(size.width, 2.5.dp.toPx())
+                                    )
+                                }
+                                .padding(horizontal = 13.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = tezaDisplay,
+                                style = TextStyle(
+                                    color = tezaValueColor,
+                                    fontSize = if (tezaDisplay.length > 3) 13.sp else 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.3).sp,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "TEZĂ",
+                                color = tezaValueColor.copy(alpha = 0.95f),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.7.sp
+                            )
+                        }
                     }
                 }
 
                 simGrades.forEach { renderGradeKeycap(it) }
             }
         } else if (evaluationType == SubjectEvaluationType.DESCRIPTOR_ONLY) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(
-                        if (colors.isDark) Color(0xFFA5B4FC).copy(alpha = 0.17f) else Color(0xFF4F46E5).copy(alpha = 0.11f),
-                        RoundedCornerShape(9.dp)
-                    )
-                    .border(
-                        1.dp,
-                        if (colors.isDark) Color(0xFFA5B4FC).copy(alpha = 0.50f) else Color(0xFF4F46E5).copy(alpha = 0.42f),
-                        RoundedCornerShape(9.dp)
-                    )
-                    .padding(horizontal = 11.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.badgeDescBg, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 13.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = "Evaluare prin descriptori (fără note sau calificative)",
-                    color = if (colors.isDark) Color(0xFFD4DCFF) else Color(0xFF3730A3),
-                    fontSize = 12.sp,
+                    text = "Evaluare prin descriptori",
+                    color = colors.badgeDescText,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
         } else {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             val emptyText = if (evaluationType == SubjectEvaluationType.QUALIFIER) {
                 "Niciun calificativ înregistrat"
             } else {
@@ -521,18 +535,18 @@ private fun SubjectGradesCard(
             Text(
                 text = emptyText,
                 color = colors.textMuted,
-                fontSize = 12.sp
+                fontSize = 12.5.sp
             )
         }
 
-        // Live Simulator Row (Qualifiers for descriptor/art/PE subjects, Numeric marks otherwise; hidden for descriptor-only)
+        // Live Simulator Row (hidden for descriptor-only subjects)
         if (isSimExpanded && evaluationType != SubjectEvaluationType.DESCRIPTOR_ONLY) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.surfaceElevated, RoundedCornerShape(8.dp))
-                    .border(0.75.dp, colors.border, RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(colors.surfaceSecondary, RoundedCornerShape(13.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -545,40 +559,44 @@ private fun SubjectGradesCard(
                     ) {
                         listOf("Foarte bine", "Bine", "Suficient").forEach { qualifier ->
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = colors.background,
-                                border = BorderStroke(0.75.dp, colors.border),
+                                shape = RoundedCornerShape(8.dp),
+                                color = colors.surface,
+                                shadowElevation = if (colors.isDark) 0.dp else 1.dp,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .clickable { onAddSimulatedQualifier(qualifier) }
                             ) {
                                 Text(
                                     text = "+$qualifier",
                                     color = colors.textPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
                         }
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf(10, 9, 8, 7, 6, 5).forEach { mark ->
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = colors.background,
-                                border = BorderStroke(0.75.dp, colors.border),
+                                shape = RoundedCornerShape(8.dp),
+                                color = colors.surface,
+                                shadowElevation = if (colors.isDark) 0.dp else 1.dp,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .clickable { onAddSimulatedMark(mark) }
                             ) {
                                 Text(
                                     text = "+$mark",
                                     color = colors.textPrimary,
-                                    fontSize = 12.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
                         }
@@ -588,13 +606,13 @@ private fun SubjectGradesCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Șterge",
-                        color = colors.gradeLow,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                        color = colors.badgeLowText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onResetSubject)
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }

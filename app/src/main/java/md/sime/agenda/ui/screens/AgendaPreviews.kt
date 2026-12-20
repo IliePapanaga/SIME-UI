@@ -205,7 +205,7 @@ private fun sampleSnapshot(): PortalSnapshot = PortalSnapshot(
 @Preview(showBackground = true, backgroundColor = 0xFF000000, widthDp = 412, heightDp = 892)
 @Composable
 fun HomePreview() {
-    SimeAgendaTheme(ThemeMode.AMOLED) {
+    SimeAgendaTheme(ThemeMode.DARK) {
         Box(modifier = Modifier.fillMaxSize().background(SimeTheme.colors.background)) {
             HomeScreen(
                 snapshot = sampleSnapshot(),
@@ -225,7 +225,7 @@ fun HomePreview() {
 @Preview(showBackground = true, backgroundColor = 0xFF000000, widthDp = 412, heightDp = 892)
 @Composable
 fun GradesPreview() {
-    SimeAgendaTheme(ThemeMode.AMOLED) {
+    SimeAgendaTheme(ThemeMode.DARK) {
         Box(modifier = Modifier.fillMaxSize().background(SimeTheme.colors.background)) {
             GradesScreen(
                 snapshot = sampleSnapshot(),
@@ -246,7 +246,7 @@ fun GradesPreview() {
 @Preview(showBackground = true, backgroundColor = 0xFF000000, widthDp = 412, heightDp = 892)
 @Composable
 fun AbsencesPreview() {
-    SimeAgendaTheme(ThemeMode.AMOLED) {
+    SimeAgendaTheme(ThemeMode.DARK) {
         Box(modifier = Modifier.fillMaxSize().background(SimeTheme.colors.background)) {
             AbsencesScreen(
                 snapshot = sampleSnapshot(),
@@ -263,16 +263,14 @@ fun AbsencesPreview() {
 @Preview(showBackground = true, backgroundColor = 0xFF000000, widthDp = 412, heightDp = 892)
 @Composable
 fun SchedulePreview() {
-    SimeAgendaTheme(ThemeMode.AMOLED) {
+    SimeAgendaTheme(ThemeMode.DARK) {
         Box(modifier = Modifier.fillMaxSize().background(SimeTheme.colors.background)) {
             ScheduleScreen(
                 scheduleEvents = sampleLessons(),
                 selectedDateIso = sampleDateIso(1),
                 highlightedSubject = "Informatica",
-                lessonDetailState = null,
                 onSelectDate = {},
-                onOpenLessonDetail = {},
-                onDismissLessonDetail = {}
+                onOpenLessonDetail = {}
             )
         }
     }

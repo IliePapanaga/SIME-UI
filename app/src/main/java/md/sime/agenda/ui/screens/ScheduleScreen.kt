@@ -9,30 +9,41 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -42,8 +53,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,31 +65,31 @@ import md.sime.agenda.model.GradeCalculator
 import md.sime.agenda.model.LessonEvent
 import md.sime.agenda.ui.LessonDetailSheetState
 import md.sime.agenda.ui.components.EvaluationBadge
+import md.sime.agenda.ui.components.GlassIconButton
+import md.sime.agenda.ui.components.GlassPillButton
 import md.sime.agenda.ui.components.HairlineDivider
 import md.sime.agenda.ui.components.SimeCard
-import md.sime.agenda.ui.components.StatusDot
-import md.sime.agenda.ui.components.VerticalHairlineDivider
-import md.sime.agenda.ui.components.liquidGlass
+import md.sime.agenda.ui.components.SubjectAccentBar
 import md.sime.agenda.ui.theme.SimeTheme
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.format.TextStyle
-import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val SCHED_RO_DAYS_FULL = listOf(
+    "Duminică", "Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă"
+)
+
 @Composable
 fun ScheduleScreen(
     scheduleEvents: List<LessonEvent>,
     selectedDateIso: String,
     highlightedSubject: String?,
-    lessonDetailState: LessonDetailSheetState?,
     onSelectDate: (String) -> Unit,
-    onOpenLessonDetail: (LessonEvent) -> Unit,
-    onDismissLessonDetail: () -> Unit
+    onOpenLessonDetail: (LessonEvent) -> Unit
 ) {
     val colors = SimeTheme.colors
     val today = LocalDate.now()
     val todayIso = today.toString()
+    val todayMonday = today.with(DayOfWeek.MONDAY)
     val selectedDate = runCatching { LocalDate.parse(selectedDateIso) }.getOrElse { today }
     val monday = selectedDate.with(DayOfWeek.MONDAY)
     val saturday = monday.plusDays(5)
@@ -91,28 +105,30 @@ fun ScheduleScreen(
     val weekStartIso = weekDays.first().toString()
     val weekEndIso = weekDays.last().toString()
     val weekHasAnyLessons = scheduleEvents.any { it.dateIso in weekStartIso..weekEndIso }
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
     ) {
-        // Week switcher header
+        // Week switcher header (simplified: <  range + optional Azi  >)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
+            GlassIconButton(
                 onClick = { onSelectDate(selectedDate.minusWeeks(1).toString()) },
-                modifier = Modifier.size(36.dp)
+                contentDescription = "Săptămâna anterioară"
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                     contentDescription = "Săptămâna anterioară",
-                    tint = colors.textPrimary
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
@@ -123,125 +139,48 @@ fun ScheduleScreen(
                 Text(
                     text = weekRangeText,
                     color = colors.textPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 16.sp,
+                    letterSpacing = (-0.3).sp,
+                    fontWeight = FontWeight.Bold
                 )
-                if (selectedDateIso != todayIso) {
-                    Box(
-                        modifier = Modifier
-                            .liquidGlass(
-                                shape = RoundedCornerShape(7.dp),
-                                backgroundColor = colors.surfaceElevated
-                            )
-                            .clickable { onSelectDate(todayIso) }
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "Azi",
-                            color = colors.textPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                if (monday != todayMonday) {
+                    GlassPillButton(
+                        text = "Azi",
+                        onClick = { onSelectDate(todayIso) }
+                    )
                 }
             }
 
-            IconButton(
+            GlassIconButton(
                 onClick = { onSelectDate(selectedDate.plusWeeks(1).toString()) },
-                modifier = Modifier.size(36.dp)
+                contentDescription = "Săptămâna următoare"
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = "Săptămâna următoare",
-                    tint = colors.textPrimary
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
-
-        // Horizontal Quick-Jump Day Strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            weekDays.forEach { day ->
-                val dayIso = day.toString()
-                val isSelected = dayIso == selectedDateIso
-                val eventsForDay = scheduleEvents.filter { it.dateIso == dayIso }
-                val hasMark = eventsForDay.any { ev ->
-                    ev.numericGrade != null ||
-                        GradeCalculator.parseEvaluationTokens(ev.badgeText).any { !GradeCalculator.isAbsentToken(it) }
-                }
-                val hasAbsence = eventsForDay.any { ev ->
-                    ev.isAbsent ||
-                        GradeCalculator.parseEvaluationTokens(ev.badgeText).any { GradeCalculator.isAbsentToken(it) }
-                }
-                val shortDay = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale("ro", "MD"))
-                    .replace(".", "")
-                    .take(3)
-                    .uppercase()
-
-                val cellBg = if (isSelected) {
-                    if (colors.isDark) Color.White.copy(alpha = 0.13f) else colors.surface
-                } else {
-                    colors.surface
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .liquidGlass(
-                            shape = RoundedCornerShape(10.dp),
-                            backgroundColor = cellBg,
-                            isHighlighted = isSelected
-                        )
-                        .clickable { onSelectDate(dayIso) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = shortDay,
-                        color = if (isSelected) colors.textPrimary else colors.textMuted,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.8.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = day.dayOfMonth.toString(),
-                        color = if (isSelected) colors.textPrimary else colors.textSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.height(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (hasMark) StatusDot(colors.gradeLowMid)
-                        if (hasAbsence) StatusDot(colors.absenceUnmotivated)
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
 
         // Continuous Full-Week Feed centered on active/current day
         if (!weekHasAnyLessons) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(24.dp),
+                    .padding(start = 24.dp, end = 24.dp, bottom = 96.dp + navBottom),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "Nu există lecții înregistrate pentru săptămâna $weekRangeText.",
-                    color = colors.textSecondary,
-                    fontSize = 14.sp
-                )
+                SimeCard(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 28.dp)) {
+                    Text(
+                        text = "Nu există lecții înregistrate pentru săptămâna $weekRangeText.",
+                        color = colors.textSecondary,
+                        fontSize = 14.5.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         } else {
             val initialIdx = weekDays.indexOfFirst { it.toString() == selectedDateIso }
@@ -273,7 +212,12 @@ fun ScheduleScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = 6.dp,
+                    end = 16.dp,
+                    bottom = 96.dp + navBottom
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 itemsIndexed(weekDays, key = { _, day -> day.toString() }) { _, day ->
@@ -289,26 +233,10 @@ fun ScheduleScreen(
                         isToday = isToday,
                         lessons = lessonsForDay,
                         highlightedSubject = if (isSelectedDay) highlightedSubject else null,
-                        onSelectDay = { onSelectDate(dayIso) },
-                        onLessonClick = { lesson ->
-                            onSelectDate(dayIso)
-                            onOpenLessonDetail(lesson)
-                        }
+                        onLessonClick = onOpenLessonDetail
                     )
                 }
-                item { Spacer(modifier = Modifier.height(14.dp)) }
             }
-        }
-    }
-
-    if (lessonDetailState != null) {
-        ModalBottomSheet(
-            onDismissRequest = onDismissLessonDetail,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = colors.surface,
-            contentColor = colors.textPrimary
-        ) {
-            LessonDetailSheetContent(state = lessonDetailState)
         }
     }
 }
@@ -321,25 +249,23 @@ private fun WeekDayScheduleCard(
     isToday: Boolean,
     lessons: List<LessonEvent>,
     highlightedSubject: String?,
-    onSelectDay: () -> Unit,
     onLessonClick: (LessonEvent) -> Unit
 ) {
     val colors = SimeTheme.colors
-    val dayName = day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale("ro", "MD")).uppercase()
+    val dayName = SCHED_RO_DAYS_FULL[day.dayOfWeek.value % 7]
     val dateShort = GradeCalculator.formatIsoToShortDisplay(dayIso)
     val countLabel = if (lessons.size == 1) "1 oră" else "${lessons.size} ore"
+    val highlightCard = isToday || (isSelectedDay && !highlightedSubject.isNullOrBlank())
 
     SimeCard(
-        isHighlighted = isSelectedDay,
-        backgroundColor = if (isSelectedDay && colors.isDark) Color(0xFF101218) else colors.surface,
+        isHighlighted = highlightCard,
         contentPadding = PaddingValues(0.dp)
     ) {
-        // Day Header
+        // Day Header (non-clickable)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onSelectDay)
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -349,28 +275,26 @@ private fun WeekDayScheduleCard(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "$dayName  ·  $dateShort",
-                    color = if (isSelectedDay) colors.textPrimary else colors.textSecondary,
-                    fontSize = 12.sp,
-                    letterSpacing = 1.1.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "$dayName, $dateShort",
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    letterSpacing = (-0.2).sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (isToday) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(colors.surfaceElevated, RoundedCornerShape(5.dp))
-                            .border(0.75.dp, colors.gradeLowMid.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(colors.badgeAbsBg, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "AZI",
-                            color = colors.gradeLowMid,
-                            fontSize = 9.sp,
-                            letterSpacing = 0.9.sp,
-                            fontWeight = FontWeight.Bold
+                            text = "Azi",
+                            color = colors.badgeAbsText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -381,19 +305,19 @@ private fun WeekDayScheduleCard(
             Text(
                 text = countLabel,
                 color = colors.textMuted,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
         }
 
-        HairlineDivider()
+        HairlineDivider(insetStart = 16.dp, insetEnd = 16.dp)
 
         if (lessons.isEmpty()) {
             Text(
                 text = "Nicio lecție înregistrată",
                 color = colors.textMuted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(14.dp)
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
             )
         } else {
             lessons.forEachIndexed { idx, lesson ->
@@ -407,7 +331,7 @@ private fun WeekDayScheduleCard(
                     onClick = { onLessonClick(lesson) }
                 )
                 if (idx < lessons.lastIndex) {
-                    HairlineDivider()
+                    HairlineDivider(insetStart = 78.dp)
                 }
             }
         }
@@ -421,11 +345,7 @@ private fun WeekDayLessonRow(
     onClick: () -> Unit
 ) {
     val colors = SimeTheme.colors
-    val rowBg = if (isHighlighted) {
-        if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.surfaceElevated
-    } else {
-        Color.Transparent
-    }
+    val rowBg = if (isHighlighted) colors.accentSoft else Color.Transparent
 
     Row(
         modifier = Modifier
@@ -433,59 +353,56 @@ private fun WeekDayLessonRow(
             .background(rowBg)
             .clickable(onClick = onClick)
             .height(IntrinsicSize.Min)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.Top
     ) {
-        // Left period & time column
+        // Right-aligned start & end time column
         Column(
-            modifier = Modifier.width(50.dp),
-            horizontalAlignment = Alignment.Start
+            modifier = Modifier.width(44.dp),
+            horizontalAlignment = Alignment.End
         ) {
-            Text(
-                text = "ORA ${lesson.periodNumber}",
-                color = colors.textMuted,
-                fontSize = 9.sp,
-                letterSpacing = 0.9.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = lesson.startTime,
                 color = colors.textPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = lesson.endTime,
                 color = colors.textMuted,
-                fontSize = 10.sp
+                fontSize = 11.sp
             )
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
-        VerticalHairlineDivider()
+        Spacer(modifier = Modifier.width(12.dp))
+        SubjectAccentBar(
+            subject = lesson.subject,
+            width = 3.dp,
+            modifier = Modifier.padding(vertical = 2.dp)
+        )
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Middle subject, teacher/room & homework column
+        // Subject, teacher/room & homework snippet
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = lesson.subject,
                 color = colors.textPrimary,
                 fontSize = 14.sp,
+                letterSpacing = (-0.15).sp,
                 fontWeight = FontWeight.SemiBold
             )
 
             val meta = buildList {
                 if (lesson.teacher.isNotBlank()) add(lesson.teacher)
                 if (!lesson.room.isNullOrBlank()) add("Cab. ${lesson.room}")
-            }.joinToString("  ·  ")
+            }.joinToString(" · ")
 
             if (meta.isNotBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = meta,
-                    color = colors.textSecondary,
-                    fontSize = 11.sp,
+                    color = colors.textMuted,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -495,16 +412,16 @@ private fun WeekDayLessonRow(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Temă: ${lesson.homeworkSnippet}",
-                    color = colors.textMuted,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        // Right evaluation / absence figure
+        // Right evaluation / absence badge
         val parsedTokens = GradeCalculator.parseEvaluationTokens(lesson.badgeText)
         val evalTokens = if (lesson.isAbsent && parsedTokens.none { GradeCalculator.isAbsentToken(it) }) {
             listOf("a") + parsedTokens
@@ -517,7 +434,11 @@ private fun WeekDayLessonRow(
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 evalTokens.forEach { tok ->
                     val isAbsTok = GradeCalculator.isAbsentToken(tok)
-                    val numTok = if (!isAbsTok && !isDescSub) tok.toIntOrNull() else null
+                    val numTok = if (!isAbsTok && !isDescSub) {
+                        tok.replace(',', '.').toDoubleOrNull()?.toInt()
+                    } else {
+                        null
+                    }
                     val isQual = !isAbsTok && !isDescSub && numTok == null &&
                         GradeCalculator.canonicalQualifier(tok) != null
                     val isDesc = !isAbsTok && (isDescSub || (numTok == null && !isQual))
@@ -526,7 +447,8 @@ private fun WeekDayLessonRow(
                         isAbsent = isAbsTok,
                         numericGrade = numTok,
                         isQualifier = isQual,
-                        isDescriptor = isDesc
+                        isDescriptor = isDesc,
+                        small = true
                     )
                 }
             }
@@ -534,121 +456,271 @@ private fun WeekDayLessonRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun LessonDetailSheetContent(state: LessonDetailSheetState) {
+fun LessonDetailSheet(
+    state: LessonDetailSheetState,
+    onDismiss: () -> Unit
+) {
     val colors = SimeTheme.colors
     val context = LocalContext.current
+    val l = state.lesson
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    val dateLabel = runCatching {
+        val d = LocalDate.parse(l.dateIso)
+        "${SCHED_RO_DAYS_FULL[d.dayOfWeek.value % 7]}, ${GradeCalculator.formatIsoToShortDisplay(l.dateIso)}"
+    }.getOrElse { l.dateDisplay }
+
+    val metaPills = buildList {
+        if (l.periodNumber > 0) {
+            if (l.startTime.isNotBlank() || l.endTime.isNotBlank()) {
+                add("Ora ${l.periodNumber} · ${l.startTime}–${l.endTime}")
+            } else {
+                add("Ora ${l.periodNumber}")
+            }
+        }
+        if (!l.room.isNullOrBlank()) add("Cab. ${l.room}")
+        if (l.teacher.isNotBlank()) add(l.teacher)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        scrimColor = colors.backdrop,
+        containerColor = colors.glassBgStrong,
+        contentColor = colors.textPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Text(
-            text = state.lesson.subject,
-            color = colors.textPrimary,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = "Ora ${state.lesson.periodNumber}  ·  ${state.lesson.startTime}–${state.lesson.endTime}  ·  ${state.lesson.dateDisplay}",
-            color = colors.textSecondary,
-            fontSize = 13.sp
-        )
-
-        when {
-            state.isLoading -> {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Header with 4.dp vertical subject accent bar & 34.dp GlassIconButton close
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                        .weight(1f)
+                        .height(IntrinsicSize.Min)
+                        .padding(end = 12.dp)
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 1.8.dp,
-                        color = colors.textPrimary
+                    SubjectAccentBar(
+                        subject = l.subject,
+                        width = 4.dp,
+                        modifier = Modifier.padding(vertical = 2.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Se încarcă detaliile lecției...", color = colors.textSecondary, fontSize = 13.sp)
-                }
-            }
-            state.error != null -> {
-                Text(
-                    text = state.error,
-                    color = colors.gradeLow,
-                    fontSize = 13.sp
-                )
-            }
-            state.detail != null -> {
-                val detail = state.detail
-                val evalTokens = GradeCalculator.parseEvaluationTokens(detail.evaluation)
-                if (detail.isSummative || detail.isTeza || evalTokens.isNotEmpty()) {
-                    val isDescSub = GradeCalculator.isDescriptorOnlySubject(state.lesson.subject)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        evalTokens.forEach { tok ->
-                            val isAbsTok = GradeCalculator.isAbsentToken(tok)
-                            val numTok = if (!isAbsTok && !isDescSub) tok.toIntOrNull() else null
-                            val isQual = !isAbsTok && !isDescSub && numTok == null &&
-                                GradeCalculator.canonicalQualifier(tok) != null
-                            val isDesc = !isAbsTok && (isDescSub || (numTok == null && !isQual))
-                            EvaluationBadge(
-                                text = if (isAbsTok) "ABS" else "Evaluare: $tok",
-                                isAbsent = isAbsTok,
-                                numericGrade = numTok,
-                                isQualifier = isQual,
-                                isDescriptor = isDesc,
-                                fontSize = 12.sp
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = l.subject,
+                            color = colors.textPrimary,
+                            fontSize = 21.sp,
+                            letterSpacing = (-0.4).sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (dateLabel.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = dateLabel,
+                                color = colors.textSecondary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
                             )
-                        }
-                        if (detail.isSummative) {
-                            DetailTag("Sumativă")
-                        }
-                        if (detail.isTeza) {
-                            DetailTag("Teză")
                         }
                     }
                 }
-
-                DetailBlock(
-                    label = "SUBIECTUL LECȚIEI",
-                    text = detail.topic.ifBlank { "Necompletat de profesor." }
-                )
-
-                DetailBlock(
-                    label = "ACTIVITĂȚI DE ÎNVĂȚARE (TEMĂ)",
-                    text = detail.homework.ifBlank { "Fără temă pentru acasă." }
-                )
-
-                if (detail.teacherMessage.isNotBlank()) {
-                    DetailBlock(
-                        label = "MESAJUL PROFESORULUI",
-                        text = detail.teacherMessage
+                GlassIconButton(
+                    onClick = onDismiss,
+                    size = 34.dp,
+                    contentDescription = "Închide"
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Închide",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
+            }
 
-                if (!detail.meetingLink.isNullOrBlank()) {
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(detail.meetingLink)))
-                            }
-                        },
-                        shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(0.75.dp, colors.border),
-                        modifier = Modifier.fillMaxWidth()
+            // Compact Metadata Strip
+            if (metaPills.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    metaPills.forEach { pill ->
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.surfaceSecondary
+                        ) {
+                            Text(
+                                text = pill,
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            when {
+                state.isLoading -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = colors.textPrimary
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 1.8.dp,
+                            color = colors.textPrimary
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Deschide lecția online", color = colors.textPrimary)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Se încarcă detaliile...",
+                            color = colors.textSecondary,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+                state.error != null -> {
+                    Text(
+                        text = state.error,
+                        color = colors.badgeLowText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                state.detail != null -> {
+                    val detail = state.detail
+                    val evalTokens = GradeCalculator.parseEvaluationTokens(detail.evaluation)
+                    if (detail.isSummative || detail.isTeza || evalTokens.isNotEmpty()) {
+                        val isDescSub = GradeCalculator.isDescriptorOnlySubject(l.subject)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            evalTokens.forEach { tok ->
+                                val isAbsTok = GradeCalculator.isAbsentToken(tok)
+                                val numTok = if (!isAbsTok && !isDescSub) {
+                                    tok.replace(',', '.').toDoubleOrNull()?.toInt()
+                                } else {
+                                    null
+                                }
+                                val isQual = !isAbsTok && !isDescSub && numTok == null &&
+                                    GradeCalculator.canonicalQualifier(tok) != null
+                                val isDesc = !isAbsTok && (isDescSub || (numTok == null && !isQual))
+                                EvaluationBadge(
+                                    text = if (isAbsTok) "ABS" else "Evaluare: $tok",
+                                    isAbsent = isAbsTok,
+                                    numericGrade = numTok,
+                                    isQualifier = isQual,
+                                    isDescriptor = isDesc
+                                )
+                            }
+                            if (detail.isSummative) {
+                                EvaluationBadge(
+                                    text = "Sumativă",
+                                    isQualifier = true,
+                                    small = true
+                                )
+                            }
+                            if (detail.isTeza) {
+                                EvaluationBadge(
+                                    text = "Teză",
+                                    isDescriptor = true,
+                                    small = true
+                                )
+                            }
+                        }
+                    }
+
+                    // Single Grouped Elevated Card
+                    val groupShape = RoundedCornerShape(18.dp)
+                    val topicText = detail.topic.trim()
+                    val homeworkText = detail.homework.trim()
+                    val msgText = detail.teacherMessage.trim()
+                    val dueShort = detail.homeworkDueDate
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { GradeCalculator.formatDisplayToShort(it) }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(groupShape)
+                            .background(colors.surfaceSecondary, groupShape)
+                            .border(BorderStroke(0.5.dp, colors.hairline), groupShape)
+                    ) {
+                        LessonDetailGroupRow(
+                            icon = Icons.AutoMirrored.Outlined.MenuBook,
+                            label = "Subiectul lecției",
+                            body = topicText.ifBlank { "Necompletat de profesor." },
+                            isEmpty = topicText.isBlank()
+                        )
+
+                        HairlineDivider(insetStart = 56.dp)
+
+                        LessonDetailGroupRow(
+                            icon = Icons.AutoMirrored.Outlined.Assignment,
+                            label = "Temă pentru acasă",
+                            body = homeworkText.ifBlank { "Fără temă pentru acasă." },
+                            isEmpty = homeworkText.isBlank(),
+                            dueBadgeText = dueShort?.let { "Pentru $it" }
+                        )
+
+                        if (msgText.isNotBlank()) {
+                            HairlineDivider(insetStart = 56.dp)
+                            LessonDetailGroupRow(
+                                icon = Icons.Outlined.ChatBubbleOutline,
+                                label = "Mesajul profesorului",
+                                body = msgText,
+                                isEmpty = false
+                            )
+                        }
+                    }
+
+                    if (!detail.meetingLink.isNullOrBlank()) {
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(detail.meetingLink))
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = colors.accentFg
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        ) {
+                            Text(
+                                text = "Deschide lecția online",
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -657,43 +729,73 @@ private fun LessonDetailSheetContent(state: LessonDetailSheetState) {
 }
 
 @Composable
-private fun DetailTag(text: String) {
+private fun LessonDetailGroupRow(
+    icon: ImageVector,
+    label: String,
+    body: String,
+    isEmpty: Boolean,
+    dueBadgeText: String? = null
+) {
     val colors = SimeTheme.colors
-    Surface(
-        shape = RoundedCornerShape(7.dp),
-        color = colors.surfaceElevated,
-        border = BorderStroke(0.75.dp, colors.border)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Text(
-            text = text,
-            color = colors.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-        )
-    }
-}
-
-@Composable
-private fun DetailBlock(label: String, text: String) {
-    val colors = SimeTheme.colors
-    SimeCard(
-        backgroundColor = colors.surfaceElevated,
-        contentPadding = PaddingValues(13.dp)
-    ) {
-        Text(
-            text = label,
-            color = colors.textMuted,
-            fontSize = 10.sp,
-            letterSpacing = 1.1.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(modifier = Modifier.height(5.dp))
-        Text(
-            text = text,
-            color = colors.textPrimary,
-            fontSize = 14.sp,
-            lineHeight = 20.sp
-        )
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(colors.surface, RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.textSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (!dueBadgeText.isNullOrBlank()) {
+                    val pillShape = RoundedCornerShape(999.dp)
+                    Box(
+                        modifier = Modifier
+                            .clip(pillShape)
+                            .background(colors.surface, pillShape)
+                            .border(BorderStroke(0.5.dp, colors.hairline), pillShape)
+                            .padding(horizontal = 9.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = dueBadgeText,
+                            color = colors.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = body,
+                color = if (isEmpty) colors.textMuted else colors.textPrimary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                fontStyle = if (isEmpty) FontStyle.Italic else FontStyle.Normal
+            )
+        }
     }
 }

@@ -11,12 +11,15 @@ enum class UserType(val apexCode: Int, val labelRo: String) {
 
 enum class ThemeMode(val id: String, val label: String) {
     SYSTEM("system", "Sistem"),
-    AMOLED("amoled", "OLED"),
     DARK("dark", "Întunecat"),
     LIGHT("light", "Luminos");
 
     companion object {
-        fun fromId(id: String?): ThemeMode = entries.firstOrNull { it.id == id } ?: SYSTEM
+        fun fromId(id: String?): ThemeMode = when (id?.trim()?.lowercase()) {
+            "amoled", "dark" -> DARK
+            "light" -> LIGHT
+            else -> SYSTEM
+        }
     }
 }
 

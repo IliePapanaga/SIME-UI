@@ -1,8 +1,7 @@
 package md.sime.agenda.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,14 +11,23 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,14 +53,16 @@ import md.sime.agenda.model.DayAbsenceGroup
 import md.sime.agenda.model.GradeCalculator
 import md.sime.agenda.model.PortalSnapshot
 import md.sime.agenda.model.SubjectAbsenceSummary
+import md.sime.agenda.ui.components.AttendanceRing
+import md.sime.agenda.ui.components.EvaluationBadge
+import md.sime.agenda.ui.components.GlassPillButton
 import md.sime.agenda.ui.components.HairlineDivider
 import md.sime.agenda.ui.components.SegmentedGlassToggle
 import md.sime.agenda.ui.components.SimeCard
 import md.sime.agenda.ui.components.StatusDot
-import md.sime.agenda.ui.components.liquidGlass
 import md.sime.agenda.ui.theme.SimeTheme
 import java.time.LocalDate
-import java.time.format.TextStyle
+import java.time.format.TextStyle as JavaTimeTextStyle
 import java.util.Locale
 
 @Composable
@@ -85,55 +98,85 @@ fun AbsencesScreen(
         GradeCalculator.groupAndSortAbsencesByDay(snapshot.dailyAbsences, sortMode, filterMode)
     }
 
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 12.dp,
+            bottom = 96.dp + navBottomPadding
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Unified Interactive Summary + Filter Card
+        // 1. Hero Summary + Filter Card
         item {
-            SimeCard(contentPadding = PaddingValues(14.dp)) {
+            SimeCard(
+                cornerRadius = 24.dp,
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(
-                            text = "PREZENȚĂ SEMESTRIALĂ",
-                            color = colors.textMuted,
-                            fontSize = 10.sp,
-                            letterSpacing = 1.2.sp,
-                            fontWeight = FontWeight.SemiBold
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        AttendanceRing(
+                            percent = snapshot.presencePercent,
+                            size = 58.dp
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${snapshot.presencePercent}%",
-                            color = colors.textPrimary,
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Light
-                        )
+                        Column {
+                            Text(
+                                text = "Prezență semestrială",
+                                color = colors.textSecondary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "${snapshot.presencePercent}%",
+                                style = TextStyle(
+                                    color = colors.textPrimary,
+                                    fontSize = 32.sp,
+                                    lineHeight = 35.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-1.0).sp,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
                     }
+
+                    Spacer(modifier = Modifier.width(12.dp))
 
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
                             text = "$total absențe",
-                            color = colors.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
+                            style = TextStyle(
+                                color = colors.textPrimary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.3).sp,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = "$unmotivated nemot. · $motivated mot.",
                             color = colors.textMuted,
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 // 3-segment visual progress bar: Present / Motivated / Unmotivated
                 val presentFrac = (snapshot.presencePercent / 100f).coerceIn(0f, 1f)
@@ -144,16 +187,18 @@ fun AbsencesScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(colors.surfaceElevated)
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(colors.surfaceSecondary),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     if (presentFrac > 0.001f) {
                         Box(
                             modifier = Modifier
                                 .weight(presentFrac)
                                 .fillMaxHeight()
-                                .background(colors.textPrimary.copy(alpha = 0.72f))
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(colors.green)
                         )
                     }
                     if (motFrac > 0.001f) {
@@ -161,7 +206,8 @@ fun AbsencesScreen(
                             modifier = Modifier
                                 .weight(motFrac)
                                 .fillMaxHeight()
-                                .background(colors.textSecondary.copy(alpha = 0.42f))
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(colors.textMuted.copy(alpha = 0.65f))
                         )
                     }
                     if (unmotFrac > 0.001f) {
@@ -169,36 +215,37 @@ fun AbsencesScreen(
                             modifier = Modifier
                                 .weight(unmotFrac)
                                 .fillMaxHeight()
-                                .background(colors.absenceUnmotivated)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(colors.red)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Built-in clickable filter counter tabs
+                // Borderless filter chips
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AbsenceFilterChip(
                         label = "Toate · $total",
                         selected = filterMode == AbsenceFilterMode.ALL,
-                        accentColor = colors.textPrimary,
+                        isUnmotivatedChip = false,
                         onClick = { onSelectFilterMode(AbsenceFilterMode.ALL) },
                         modifier = Modifier.weight(1f)
                     )
                     AbsenceFilterChip(
                         label = "Nemot. · $unmotivated",
                         selected = filterMode == AbsenceFilterMode.UNMOTIVATED,
-                        accentColor = if (unmotivated > 0) colors.absenceUnmotivated else colors.textPrimary,
+                        isUnmotivatedChip = true,
                         onClick = { onSelectFilterMode(AbsenceFilterMode.UNMOTIVATED) },
                         modifier = Modifier.weight(1f)
                     )
                     AbsenceFilterChip(
                         label = "Motivate · $motivated",
                         selected = filterMode == AbsenceFilterMode.MOTIVATED,
-                        accentColor = colors.textPrimary,
+                        isUnmotivatedChip = false,
                         onClick = { onSelectFilterMode(AbsenceFilterMode.MOTIVATED) },
                         modifier = Modifier.weight(1f)
                     )
@@ -206,12 +253,12 @@ fun AbsencesScreen(
             }
         }
 
-        // 2. Compact Control Row: Pe zile / Pe discipline + Single Cycle Sort Pill
+        // 2. Control Row: Pe zile / Pe discipline + GlassPillButton sort pill
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SegmentedGlassToggle(
                     options = listOf("Pe zile", "Pe discipline"),
@@ -222,31 +269,24 @@ fun AbsencesScreen(
 
                 if (!viewBySubject) {
                     val sortShortLabel = when (sortMode) {
-                        AbsenceSortMode.NEWEST -> "↕ Noi"
-                        AbsenceSortMode.OLDEST -> "↕ Vechi"
-                        AbsenceSortMode.MOST_PER_DAY -> "↕ Multe/zi"
+                        AbsenceSortMode.NEWEST -> "Noi"
+                        AbsenceSortMode.OLDEST -> "Vechi"
+                        AbsenceSortMode.MOST_PER_DAY -> "Multe/zi"
                     }
-                    Box(
-                        modifier = Modifier
-                            .liquidGlass(
-                                shape = RoundedCornerShape(12.dp),
-                                backgroundColor = colors.surface
+                    GlassPillButton(
+                        text = sortShortLabel,
+                        onClick = {
+                            val nextIdx = (sortMode.ordinal + 1) % AbsenceSortMode.entries.size
+                            onSelectSortMode(AbsenceSortMode.entries[nextIdx])
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapVert,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
                             )
-                            .clickable {
-                                val nextIdx = (sortMode.ordinal + 1) % AbsenceSortMode.entries.size
-                                onSelectSortMode(AbsenceSortMode.entries[nextIdx])
-                            }
-                            .padding(horizontal = 13.dp, vertical = 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = sortShortLabel,
-                            color = colors.textPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -311,8 +351,6 @@ fun AbsencesScreen(
                 }
             }
         }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 }
 
@@ -320,36 +358,48 @@ fun AbsencesScreen(
 private fun AbsenceFilterChip(
     label: String,
     selected: Boolean,
-    accentColor: Color,
+    isUnmotivatedChip: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = SimeTheme.colors
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(11.dp)
     val bg = when {
-        selected && colors.isDark -> Color.White.copy(alpha = 0.11f)
-        selected && !colors.isDark -> colors.surfaceElevated
-        else -> colors.surfaceElevated.copy(alpha = 0.45f)
+        selected && isUnmotivatedChip -> colors.badgeAbsBg
+        selected -> colors.segActiveBg
+        else -> colors.surfaceSecondary
     }
-    val border = when {
-        selected && colors.isDark -> Color.White.copy(alpha = 0.25f)
-        selected && !colors.isDark -> colors.textPrimary.copy(alpha = 0.35f)
-        else -> colors.border
+    val fg = when {
+        selected && isUnmotivatedChip -> colors.badgeAbsText
+        selected -> colors.textPrimary
+        else -> colors.textSecondary
+    }
+    val shadowMod = if (selected && !isUnmotivatedChip) {
+        val shadowAlpha = if (colors.isDark) 0.42f else 0.09f
+        Modifier.shadow(
+            elevation = 2.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = Color.Black.copy(alpha = shadowAlpha),
+            spotColor = Color.Black.copy(alpha = shadowAlpha)
+        )
+    } else {
+        Modifier
     }
 
     Box(
         modifier = modifier
+            .then(shadowMod)
             .clip(shape)
             .background(bg, shape)
-            .border(0.75.dp, border, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = if (selected) accentColor else colors.textMuted,
-            fontSize = 11.sp,
+            color = fg,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -369,7 +419,7 @@ private fun DayAbsenceCard(
         runCatching {
             LocalDate.parse(dateIso)
                 .dayOfWeek
-                .getDisplayName(TextStyle.FULL, Locale("ro", "MD"))
+                .getDisplayName(JavaTimeTextStyle.FULL, Locale("ro", "MD"))
                 .replaceFirstChar { it.uppercaseChar() }
         }.getOrNull()
     } else null
@@ -385,7 +435,7 @@ private fun DayAbsenceCard(
         if (group.motivatedCount > 0) add("${group.motivatedCount} mot.")
     }.joinToString(" · ")
 
-    SimeCard(contentPadding = PaddingValues(14.dp)) {
+    SimeCard(contentPadding = PaddingValues(16.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -396,81 +446,63 @@ private fun DayAbsenceCard(
             Text(
                 text = headerLabel,
                 color = colors.textPrimary,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
+                letterSpacing = (-0.2).sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
             if (summaryParts.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = if (group.unmotivatedCount > 0) {
-                        colors.absenceUnmotivated.copy(alpha = if (colors.isDark) 0.22f else 0.13f)
-                    } else {
-                        colors.surfaceElevated
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (group.unmotivatedCount > 0) {
-                            colors.absenceUnmotivated.copy(alpha = if (colors.isDark) 0.72f else 0.56f)
-                        } else {
-                            colors.border
-                        }
-                    )
-                ) {
-                    Text(
+                Spacer(modifier = Modifier.width(8.dp))
+                if (group.unmotivatedCount > 0) {
+                    EvaluationBadge(
                         text = summaryParts,
-                        color = if (group.unmotivatedCount > 0) {
-                            if (colors.isDark) Color(0xFFFF9494) else Color(0xFFB91C1C)
-                        } else {
-                            colors.textPrimary
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        isAbsent = true,
+                        small = true
                     )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.surfaceSecondary
+                    ) {
+                        Text(
+                            text = summaryParts,
+                            color = colors.textPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp)
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             group.items.forEach { abs ->
-                val chipBg = if (abs.isMotivated) {
-                    colors.surfaceElevated
-                } else {
-                    colors.absenceUnmotivated.copy(alpha = if (colors.isDark) 0.18f else 0.12f)
-                }
-                val chipBorder = if (abs.isMotivated) {
-                    colors.border
-                } else {
-                    colors.absenceUnmotivated.copy(alpha = if (colors.isDark) 0.65f else 0.50f)
-                }
-                val chipText = if (abs.isMotivated) {
-                    colors.textPrimary
-                } else {
-                    if (colors.isDark) Color(0xFFFFB4B4) else Color(0xFF991B1B)
-                }
+                val chipBg = if (abs.isMotivated) colors.surfaceSecondary else colors.badgeAbsBg
+                val chipText = if (abs.isMotivated) colors.textPrimary else colors.badgeAbsText
+                val dotColor = if (abs.isMotivated) colors.textMuted else colors.badgeAbsText
+
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(chipBg, RoundedCornerShape(8.dp))
-                        .border(1.dp, chipBorder, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(chipBg, RoundedCornerShape(10.dp))
                         .let {
                             if (dateIso != null) it.clickable { onJumpToDate(dateIso, abs.subject) } else it
                         }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StatusDot(if (abs.isMotivated) colors.textSecondary else colors.absenceUnmotivated)
+                    StatusDot(dotColor)
                     Text(
                         text = "Ora ${abs.periodNumber} · ${abs.subject}",
                         color = chipText,
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -494,6 +526,11 @@ private fun SubjectAbsenceCard(
     val unmot = item.sem1Unmotivated + item.sem2Unmotivated
     val tot = item.sem1Total + item.sem2Total
 
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) -90f else 90f,
+        label = "subjectAbsenceChevron"
+    )
+
     val subjectAbsences = remember(dailyAbsences, item.subject, filterMode, expanded) {
         if (!expanded) emptyList()
         else {
@@ -512,7 +549,7 @@ private fun SubjectAbsenceCard(
     }
 
     SimeCard(
-        contentPadding = PaddingValues(14.dp),
+        contentPadding = PaddingValues(16.dp),
         onClick = { expanded = !expanded }
     ) {
         Row(
@@ -523,56 +560,73 @@ private fun SubjectAbsenceCard(
             Text(
                 text = item.subject,
                 color = colors.textPrimary,
-                fontSize = 14.sp,
+                fontSize = 15.5.sp,
+                letterSpacing = (-0.2).sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                text = if (expanded) "$tot total  ⌃" else "$tot total  ⌄",
-                color = colors.textPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "$tot total",
+                    color = colors.textSecondary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .rotate(chevronRotation)
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "$unmot nemotivate",
-                color = if (unmot > 0) colors.absenceUnmotivated else colors.textMuted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
+                text = "$unmot ${if (unmot == 1) "nemotivată" else "nemotivate"}",
+                color = if (unmot > 0) colors.red else colors.textMuted,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = "·",
                 color = colors.textMuted,
-                fontSize = 11.sp
+                fontSize = 12.5.sp
             )
             Text(
-                text = "$mot motivate",
+                text = "$mot ${if (mot == 1) "motivată" else "motivate"}",
                 color = colors.textSecondary,
-                fontSize = 11.sp
+                fontSize = 12.5.sp
             )
         }
 
         if (tot > 0) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             val motFrac = mot.toFloat() / tot.toFloat()
             val unmotFrac = unmot.toFloat() / tot.toFloat()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(1.5.dp))
-                    .background(colors.surfaceElevated)
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(colors.surfaceSecondary),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (unmotFrac > 0.001f) {
                     Box(
                         modifier = Modifier
                             .weight(unmotFrac)
                             .fillMaxHeight()
-                            .background(colors.absenceUnmotivated)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(colors.red)
                     )
                 }
                 if (motFrac > 0.001f) {
@@ -580,16 +634,17 @@ private fun SubjectAbsenceCard(
                         modifier = Modifier
                             .weight(motFrac)
                             .fillMaxHeight()
-                            .background(colors.textSecondary.copy(alpha = 0.5f))
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(colors.textMuted.copy(alpha = 0.55f))
                     )
                 }
             }
         }
 
         if (expanded) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             HairlineDivider()
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             if (subjectAbsences.isEmpty()) {
                 Text(
                     text = "Nu există detalii zilnice sincronizate pentru această disciplină.",
@@ -598,43 +653,31 @@ private fun SubjectAbsenceCard(
                 )
             } else {
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     subjectAbsences.forEach { abs ->
                         val dateIso = GradeCalculator.parseDisplayDateToIso(abs.date)
-                        val chipBg = if (abs.isMotivated) {
-                            colors.surfaceElevated
-                        } else {
-                            colors.absenceUnmotivated.copy(alpha = if (colors.isDark) 0.18f else 0.12f)
-                        }
-                        val chipBorder = if (abs.isMotivated) {
-                            colors.border
-                        } else {
-                            colors.absenceUnmotivated.copy(alpha = if (colors.isDark) 0.65f else 0.50f)
-                        }
-                        val chipText = if (abs.isMotivated) {
-                            colors.textPrimary
-                        } else {
-                            if (colors.isDark) Color(0xFFFFB4B4) else Color(0xFF991B1B)
-                        }
+                        val chipBg = if (abs.isMotivated) colors.surfaceSecondary else colors.badgeAbsBg
+                        val chipText = if (abs.isMotivated) colors.textPrimary else colors.badgeAbsText
+                        val dotColor = if (abs.isMotivated) colors.textMuted else colors.badgeAbsText
+
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(chipBg, RoundedCornerShape(8.dp))
-                                .border(1.dp, chipBorder, RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(chipBg, RoundedCornerShape(10.dp))
                                 .let {
                                     if (dateIso != null) it.clickable { onJumpToDate(dateIso, item.subject) } else it
                                 }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            StatusDot(if (abs.isMotivated) colors.textSecondary else colors.absenceUnmotivated)
+                            StatusDot(dotColor)
                             Text(
                                 text = "${GradeCalculator.formatDisplayToShort(abs.date)} · Ora ${abs.periodNumber}",
                                 color = chipText,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }

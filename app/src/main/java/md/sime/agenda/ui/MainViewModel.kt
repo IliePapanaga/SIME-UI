@@ -140,7 +140,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectTab(tab: AppTab) {
         _selectedTab.value = tab
         if (tab == AppTab.SCHEDULE) {
-            ensureWeekLoaded(_selectedScheduleDateIso.value)
+            val todayIso = LocalDate.now().toString()
+            _selectedScheduleDateIso.value = todayIso
+            _highlightedLessonSubject.value = null
+            ensureWeekLoaded(todayIso)
         } else {
             _highlightedLessonSubject.value = null
         }

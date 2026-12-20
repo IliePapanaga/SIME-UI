@@ -9,16 +9,19 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,15 +35,19 @@ import androidx.compose.ui.unit.sp
 import md.sime.agenda.model.GradeCalculator
 import md.sime.agenda.model.LessonEvent
 import md.sime.agenda.model.PortalSnapshot
+import md.sime.agenda.ui.components.AttendanceRing
+import md.sime.agenda.ui.components.CircularHomeworkCheck
 import md.sime.agenda.ui.components.EvaluationBadge
 import md.sime.agenda.ui.components.HairlineDivider
 import md.sime.agenda.ui.components.SectionHeader
 import md.sime.agenda.ui.components.SimeCard
-import md.sime.agenda.ui.components.VerticalHairlineDivider
+import md.sime.agenda.ui.components.SubjectAccentBar
 import md.sime.agenda.ui.theme.SimeTheme
 import java.time.LocalDate
-import java.time.format.TextStyle
-import java.util.Locale
+
+private val HOME_RO_DAYS_FULL = listOf(
+    "Duminică", "Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă"
+)
 
 @Composable
 fun HomeScreen(
@@ -52,7 +59,8 @@ fun HomeScreen(
     onJumpToScheduleDate: (dateIso: String, subject: String?) -> Unit,
     onOpenGrades: () -> Unit,
     onOpenAbsences: () -> Unit,
-    onOpenLessonDetail: (LessonEvent) -> Unit
+    onOpenLessonDetail: (LessonEvent) -> Unit,
+    selectedSemester: Int = 1
 ) {
     val colors = SimeTheme.colors
 
@@ -77,18 +85,17 @@ fun HomeScreen(
     val todayLessons = scheduleEvents.filter { it.dateIso == todayIso }
 
     val (previewDateIso, previewTitle, previewLessons) = if (todayLessons.isNotEmpty()) {
-        Triple(todayIso, "Astăzi la școală", todayLessons)
+        Triple(todayIso, "Astăzi", todayLessons)
     } else {
         val nextDay = scheduleEvents
             .firstOrNull { it.dateIso > todayIso }
             ?.dateIso
         if (nextDay != null) {
             val d = LocalDate.parse(nextDay)
-            val dayName = d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale("ro", "MD"))
-                .replaceFirstChar { it.uppercaseChar() }
+            val dayName = HOME_RO_DAYS_FULL[d.dayOfWeek.value % 7]
             Triple(
                 nextDay,
-                "Următoarea zi ($dayName, ${GradeCalculator.formatIsoToShortDisplay(nextDay)})",
+                "$dayName, ${GradeCalculator.formatIsoToShortDisplay(nextDay)}",
                 scheduleEvents.filter { it.dateIso == nextDay }
             )
         } else {
@@ -106,60 +113,104 @@ fun HomeScreen(
     }
 
     val totalAbsences = snapshot.cumulativeAbsences.sem1Total + snapshot.cumulativeAbsences.sem2Total
+    val unmotAbs = snapshot.cumulativeAbsences.sem1Unmotivated + snapshot.cumulativeAbsences.sem2Unmotivated
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            top = 14.dp,
+            end = 16.dp,
+            bottom = 96.dp + navBottom
+        ),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Unified Executive Metric Strip
+        // 1. Bento Metrics Row (3 separate tonal cards)
         item {
-            SimeCard(contentPadding = PaddingValues(0.dp)) {
-                Row(
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BentoMetricTile(
+                    label = "Media",
+                    value = GradeCalculator.formatAverage(liveOverallAverage),
+                    subtext = if (selectedSemester == 1) "Sem. I" else "Sem. II",
+                    onClick = onOpenGrades,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min)
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                BentoMetricTile(
+                    label = "Prezență",
+                    value = "${snapshot.presencePercent}%",
+                    subtext = "Semestrial",
+                    onClick = onOpenAbsences,
+                    trailing = {
+                        AttendanceRing(
+                            percent = snapshot.presencePercent,
+                            size = 36.dp
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                BentoMetricTile(
+                    label = "Absențe",
+                    value = totalAbsences.toString(),
+                    subtext = "$unmotAbs nemot.",
+                    onClick = onOpenAbsences,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            }
+        }
+
+        // 2. Lesson Replacements Notice (borderless soft amber)
+        if (snapshot.hasReplacements && snapshot.replacementsText.isNotBlank()) {
+            item {
+                SimeCard(
+                    backgroundColor = colors.badgeQualBg,
+                    cornerRadius = 18.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                 ) {
-                    ExecutiveMetricColumn(
-                        label = "MEDIA",
-                        value = GradeCalculator.formatAverage(liveOverallAverage),
-                        onClick = onOpenGrades,
-                        modifier = Modifier.weight(1f)
+                    Text(
+                        text = "Lecții înlocuite",
+                        color = colors.badgeQualText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
                     )
-                    VerticalHairlineDivider()
-                    ExecutiveMetricColumn(
-                        label = "PREZENȚĂ",
-                        value = "${snapshot.presencePercent}%",
-                        onClick = onOpenAbsences,
-                        modifier = Modifier.weight(1f)
-                    )
-                    VerticalHairlineDivider()
-                    ExecutiveMetricColumn(
-                        label = "ABSENȚE",
-                        value = totalAbsences.toString(),
-                        onClick = onOpenAbsences,
-                        modifier = Modifier.weight(1f)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = snapshot.replacementsText,
+                        color = colors.textPrimary,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp
                     )
                 }
             }
         }
 
-        // 2. Today / Next School Day Lessons Ledger
+        // 3. Today / Next School Day Lessons
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(
                     title = previewTitle,
-                    trailing = "Orar complet",
+                    trailing = "Orar",
                     onTrailingClick = { onJumpToScheduleDate(previewDateIso, null) }
                 )
                 if (previewLessons.isEmpty()) {
                     SimeCard {
                         Text(
-                            text = "Nicio lecție programată. Deschide Orar pentru a naviga prin săptămâni.",
+                            text = "Nicio lecție programată.",
                             color = colors.textSecondary,
-                            fontSize = 13.sp
+                            fontSize = 14.sp
                         )
                     }
                 } else {
@@ -169,28 +220,37 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onOpenLessonDetail(lesson) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .height(IntrinsicSize.Min)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = lesson.periodNumber.toString().padStart(2, '0'),
+                                    text = lesson.periodNumber.toString(),
                                     color = colors.textMuted,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.width(26.dp)
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.width(20.dp)
                                 )
                                 Text(
                                     text = lesson.startTime,
                                     color = colors.textSecondary,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.width(44.dp)
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.width(42.dp)
                                 )
+                                SubjectAccentBar(
+                                    subject = lesson.subject,
+                                    width = 3.dp,
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = lesson.subject,
                                         color = colors.textPrimary,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 15.sp,
+                                        letterSpacing = (-0.2).sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -199,10 +259,11 @@ fun HomeScreen(
                                         if (lesson.teacher.isNotBlank()) add(lesson.teacher)
                                     }.joinToString(" · ")
                                     if (meta.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(1.dp))
                                         Text(
                                             text = meta,
                                             color = colors.textMuted,
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -214,13 +275,17 @@ fun HomeScreen(
                                 } else {
                                     parsedTokens
                                 }
+                                Spacer(modifier = Modifier.width(10.dp))
                                 if (evalTokens.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.width(10.dp))
                                     val isDescSub = GradeCalculator.isDescriptorOnlySubject(lesson.subject)
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         evalTokens.forEach { tok ->
                                             val isAbsTok = GradeCalculator.isAbsentToken(tok)
-                                            val numTok = if (!isAbsTok && !isDescSub) tok.toIntOrNull() else null
+                                            val numTok = if (!isAbsTok && !isDescSub) {
+                                                tok.replace(',', '.').toDoubleOrNull()?.toInt()
+                                            } else {
+                                                null
+                                            }
                                             val isQual = !isAbsTok && !isDescSub && numTok == null &&
                                                 GradeCalculator.canonicalQualifier(tok) != null
                                             val isDesc = !isAbsTok && (isDescSub || (numTok == null && !isQual))
@@ -229,14 +294,22 @@ fun HomeScreen(
                                                 isAbsent = isAbsTok,
                                                 numericGrade = numTok,
                                                 isQualifier = isQual,
-                                                isDescriptor = isDesc
+                                                isDescriptor = isDesc,
+                                                small = true
                                             )
                                         }
                                     }
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                             if (idx < previewLessons.lastIndex) {
-                                HairlineDivider()
+                                HairlineDivider(insetStart = 78.dp)
                             }
                         }
                     }
@@ -244,16 +317,16 @@ fun HomeScreen(
             }
         }
 
-        // 3. Homework Checklist (Sarcini de învățare)
+        // 4. Homework Checklist (Teme)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(title = "Sarcini de învățare")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(title = "Teme")
                 if (snapshot.homeworkItems.isEmpty()) {
                     SimeCard {
                         Text(
-                            text = "Nu ai teme afișate pentru zilele următoare.",
+                            text = "Nicio temă afișată momentan.",
                             color = colors.textSecondary,
-                            fontSize = 13.sp
+                            fontSize = 14.sp
                         )
                     }
                 } else {
@@ -264,16 +337,12 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onToggleHomework(hw.id) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                Icon(
-                                    imageVector = if (isDone) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                                    contentDescription = null,
-                                    tint = if (isDone) colors.textPrimary else colors.textMuted,
-                                    modifier = Modifier
-                                        .padding(top = 1.dp)
-                                        .size(19.dp)
+                                CircularHomeworkCheck(
+                                    checked = isDone,
+                                    modifier = Modifier.padding(top = 1.dp)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -285,8 +354,9 @@ fun HomeScreen(
                                         Text(
                                             text = hw.subject,
                                             color = if (isDone) colors.textMuted else colors.textPrimary,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 14.5.sp,
+                                            letterSpacing = (-0.15).sp,
+                                            fontWeight = FontWeight.SemiBold,
                                             textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
                                             modifier = Modifier.weight(1f),
                                             maxLines = 1,
@@ -301,18 +371,18 @@ fun HomeScreen(
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(3.dp))
                                     Text(
                                         text = hw.text,
                                         color = if (isDone) colors.textMuted else colors.textSecondary,
-                                        fontSize = 13.sp,
-                                        lineHeight = 18.sp,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 19.sp,
                                         textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
                                     )
                                 }
                             }
                             if (idx < snapshot.homeworkItems.lastIndex) {
-                                HairlineDivider()
+                                HairlineDivider(insetStart = 50.dp)
                             }
                         }
                     }
@@ -320,12 +390,12 @@ fun HomeScreen(
             }
         }
 
-        // 4. Recent Marks Ledger
+        // 5. Recent Evaluations (Note recente)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(
                     title = "Note recente",
-                    trailing = "Toate notele",
+                    trailing = "Toate",
                     onTrailingClick = onOpenGrades
                 )
                 if (snapshot.recentEvaluations.isEmpty()) {
@@ -333,7 +403,7 @@ fun HomeScreen(
                         Text(
                             text = "Nu există note recente.",
                             color = colors.textSecondary,
-                            fontSize = 13.sp
+                            fontSize = 14.sp
                         )
                     }
                 } else {
@@ -348,107 +418,122 @@ fun HomeScreen(
                                             onJumpToScheduleDate(dateIso, eval.subject)
                                         }
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = GradeCalculator.formatDisplayToShort(eval.date),
                                     color = colors.textMuted,
                                     fontSize = 12.sp,
-                                    modifier = Modifier.width(46.dp)
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.width(42.dp)
                                 )
                                 Text(
                                     text = eval.subject,
                                     color = colors.textPrimary,
-                                    fontSize = 14.sp,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                val rawEval = eval.grade.trim()
-                                val evalNum = rawEval.replace(',', '.').toDoubleOrNull()?.toInt()
-                                val isQual = evalNum == null && GradeCalculator.canonicalQualifier(rawEval) != null
-                                val isDesc = evalNum == null && !isQual
-                                EvaluationBadge(
-                                    text = rawEval,
-                                    numericGrade = evalNum,
-                                    isQualifier = isQual,
-                                    isDescriptor = isDesc
-                                )
+
+                                val tokens = GradeCalculator.parseEvaluationTokens(eval.grade)
+                                val isDescSub = GradeCalculator.isDescriptorOnlySubject(eval.subject)
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    tokens.forEach { tok ->
+                                        val isAbsTok = GradeCalculator.isAbsentToken(tok)
+                                        val numTok = if (!isAbsTok && !isDescSub) {
+                                            tok.replace(',', '.').toDoubleOrNull()?.toInt()
+                                        } else {
+                                            null
+                                        }
+                                        val isQual = !isAbsTok && !isDescSub && numTok == null &&
+                                            GradeCalculator.canonicalQualifier(tok) != null
+                                        val isDesc = !isAbsTok && (isDescSub || (numTok == null && !isQual))
+                                        EvaluationBadge(
+                                            text = if (isAbsTok) "ABS" else tok,
+                                            isAbsent = isAbsTok,
+                                            numericGrade = numTok,
+                                            isQualifier = isQual,
+                                            isDescriptor = isDesc
+                                        )
+                                    }
+                                }
+
                                 if (dateIso != null) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "›",
-                                        color = colors.textMuted,
-                                        fontSize = 15.sp
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
                             if (idx < snapshot.recentEvaluations.lastIndex) {
-                                HairlineDivider()
+                                HairlineDivider(insetStart = 16.dp)
                             }
                         }
                     }
                 }
             }
         }
-
-        // 5. Lesson Replacements
-        if (snapshot.hasReplacements && snapshot.replacementsText.isNotBlank()) {
-            item {
-                SimeCard(borderColor = colors.gradeLowMid.copy(alpha = 0.5f)) {
-                    Text(
-                        text = "LECȚII ÎNLOCUITE",
-                        color = colors.gradeLowMid,
-                        fontSize = 10.sp,
-                        letterSpacing = 1.2.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = snapshot.replacementsText,
-                        color = colors.textPrimary,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp
-                    )
-                }
-            }
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 }
 
 @Composable
-private fun ExecutiveMetricColumn(
+private fun BentoMetricTile(
     label: String,
     value: String,
+    subtext: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val colors = SimeTheme.colors
-    Column(
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.Start
+    SimeCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 14.dp),
+        onClick = onClick
     ) {
         Text(
             text = label,
-            color = colors.textMuted,
-            fontSize = 10.sp,
-            letterSpacing = 1.2.sp,
-            fontWeight = FontWeight.SemiBold,
+            color = colors.textSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(modifier = Modifier.height(5.dp))
-        Text(
-            text = value,
-            color = colors.textPrimary,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Light
-        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = value,
+                    color = colors.textPrimary,
+                    fontSize = 25.sp,
+                    letterSpacing = (-0.9).sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtext,
+                    color = colors.textMuted,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (trailing != null) {
+                Spacer(modifier = Modifier.width(6.dp))
+                trailing()
+            }
+        }
     }
 }
