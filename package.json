@@ -3,6 +3,10 @@
   "version": "1.3.2",
   "private": true,
   "description": "Minimalist Liquid Glass client & Vercel PWA for Moldova's SIME portal (agenda.sime.md)",
+  "scripts": {
+    "mcp": "node mcp/stdio.js",
+    "test": "node --test"
+  },
   "engines": {
     "node": ">=18.0.0"
   }

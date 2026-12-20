@@ -32,6 +32,7 @@ Oricine poate accesa sau instala **Agenda** direct din browser (pe **iPhone**, *
 - **Absențe sortate pe zile**: filtrare (Toate / Nemotivate / Motivate), sortare și sumar pe zile sau pe discipline.
 - **Mesaje & notificări**: mesaje de la profesori legate direct de lecțiile din **Orar**, plus verificări periodice în fundal via `WorkManager`.
 - **Schimbare rapidă a elevului**: suport pentru conturile de părinți cu mai mulți copii.
+- **Server MCP (Antigravity & Gemini)**: endpoint Streamable HTTP (`/api/mcp`, alias `/mcp`) și mod local stdio (`npm run mcp`) cu acces read-only la orar, note, simulare medie, teme, absențe, mesaje și căutare globală. Vezi [docs/MCP.md](docs/MCP.md).
 
 ---
 

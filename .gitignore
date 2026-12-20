@@ -12,3 +12,7 @@
 *.keystore
 !app/keystore/agenda-signing.keystore
 *.apk
+.env
+.env.local
+.env.*.local
+!.env.example

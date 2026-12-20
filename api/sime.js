@@ -1440,3 +1440,18 @@ module.exports = async function handler(req, res) {
   }
 };
 module.exports._inflightRequests = inflightRequests;
+module.exports._internal = {
+  handleSync,
+  handleLessonDetail,
+  handleSwitchStudent,
+  coalesceInflight,
+  buildRequestCoalesceKey,
+  normalizeSubject,
+  canonicalQualifier,
+  isDescriptorOnlySubject,
+  truncateTo2,
+  calculateSubjectAverage,
+  parseDisplayDateToIso,
+  parseDisplayDateToEpochDay,
+  findMatchingLesson
+};
