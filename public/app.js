@@ -74,8 +74,23 @@
     return `${y}-${m}-${day}`;
   }
 
+  function normalizeThemeMode(mode) {
+    const norm = String(mode ?? "").trim().toLowerCase();
+    if (norm === "amoled" || norm === "dark") return "dark";
+    if (norm === "light") return "light";
+    return "system";
+  }
+
+  function safeGetStorage(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
   const state = {
-    theme: localStorage.getItem(STORAGE_THEME) || "system",
+    theme: normalizeThemeMode(safeGetStorage(STORAGE_THEME)),
     creds: loadJson(STORAGE_CREDS, null),
     sessionToken: loadJson(STORAGE_TOKEN, null),
     snapshot: loadJson(STORAGE_SNAPSHOT, null),
@@ -131,21 +146,22 @@
   if (state.snapshot) rebuildSnapshotIndex(state.snapshot);
 
   function resolveThemeMode(mode) {
-    if (mode === "system" || !mode) {
+    const normalized = normalizeThemeMode(mode);
+    if (normalized === "system") {
       const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
-      return prefersLight ? "light" : "amoled";
+      return prefersLight ? "light" : "dark";
     }
-    return mode;
+    return normalized;
   }
 
   function applyTheme(mode) {
-    state.theme = mode || "system";
+    state.theme = normalizeThemeMode(mode);
     try { localStorage.setItem(STORAGE_THEME, state.theme); } catch {}
     const resolved = resolveThemeMode(state.theme);
     document.documentElement.setAttribute("data-theme", resolved);
     const meta = document.getElementById("metaThemeColor");
     if (meta) {
-      meta.setAttribute("content", resolved === "light" ? "#f4f4f5" : resolved === "dark" ? "#0d0d0f" : "#000000");
+      meta.setAttribute("content", resolved === "light" ? "#f4f4f5" : "#000000");
     }
   }
   applyTheme(state.theme);
@@ -1525,7 +1541,6 @@
             <div class="label-caption" style="padding-left:4px;margin-bottom:8px;">Aspect</div>
             <div class="seg-trough">
               <button type="button" class="seg-btn ${state.theme === "system" ? "active" : ""}" data-theme="system">Sistem</button>
-              <button type="button" class="seg-btn ${state.theme === "amoled" ? "active" : ""}" data-theme="amoled">OLED</button>
               <button type="button" class="seg-btn ${state.theme === "dark" ? "active" : ""}" data-theme="dark">Întunecat</button>
               <button type="button" class="seg-btn ${state.theme === "light" ? "active" : ""}" data-theme="light">Luminos</button>
             </div>
@@ -1747,12 +1762,12 @@
       btnSubmit.disabled = state.loginLoading;
       btnSubmit.textContent = state.loginLoading
         ? "Se autentifică..."
-        : (state.creds ? "Autentificare cu aceste date" : "Autentificare");
+        : (state.creds ? "Conectează-te" : "Autentificare");
     }
     const btnOneTap = document.getElementById("btnOneTap");
     if (btnOneTap) {
       btnOneTap.disabled = state.loginLoading;
-      btnOneTap.textContent = state.loginLoading ? "Se conectează..." : "Intră cu o singură apăsare";
+      btnOneTap.textContent = state.loginLoading ? "Se conectează..." : "Continuă";
     }
   }
 
