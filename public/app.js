@@ -699,7 +699,10 @@
     close: `<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
     check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`,
     sort: `<svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg>`,
-    external: `<svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>`
+    external: `<svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>`,
+    book: `<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>`,
+    task: `<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="17" rx="3"/><path d="M8.5 9h7M8.5 13h7M8.5 17h4"/></svg>`,
+    note: `<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2.5 2.5 0 0 1-2.5 2.5H8l-4 3.5V6.5A2.5 2.5 0 0 1 6.5 4h12A2.5 2.5 0 0 1 21 6.5z"/></svg>`
   };
 
   const SUBJECT_ACCENTS = [
@@ -774,7 +777,6 @@
         <div class="login-hero">
           <div class="brand-mark lg">${ICONS.brand}</div>
           <h1 class="login-title">Agenda</h1>
-          <p class="login-sub">Catalogul tău SIME, curat și rapid pe orice dispozitiv.</p>
         </div>
 
         ${saved ? `
@@ -1015,6 +1017,7 @@
     const todayIso = todayIsoLocal();
     const selIso = state.selectedDateIso || todayIso;
     const mondayIso = getMondayIso(selIso);
+    const todayMondayIso = getMondayIso(todayIso);
     const satIso = addDaysIso(mondayIso, 5);
     const hasSaturday = getLessonsForDate(satIso).length > 0;
     const numDays = hasSaturday ? 6 : 5;
@@ -1024,26 +1027,6 @@
     const dayLessonsMap = weekDays.map((dIso) => getLessonsForDate(dIso));
     const weekHasAny = dayLessonsMap.some((list) => list.length > 0);
     const isListMode = state.scheduleLayout === "list";
-
-    const dayStripHtml = weekDays.map((dIso, idx) => {
-      const d = new Date(`${dIso}T12:00:00`);
-      const active = dIso === selIso;
-      const isToday = dIso === todayIso;
-      const evs = dayLessonsMap[idx];
-      const hasMark = evs.some(lessonHasMark);
-      const hasAbs = evs.some(lessonHasAbsence);
-      const shortDay = RO_DAYS_SHORT[d.getDay()].charAt(0) + RO_DAYS_SHORT[d.getDay()].slice(1).toLowerCase();
-      return `
-        <button class="day-pill ${active ? "active" : ""} ${isToday ? "today" : ""}" data-select-date="${esc(dIso)}">
-          <span class="day-weekday">${shortDay}</span>
-          <span class="day-num">${d.getDate()}</span>
-          <span class="dot-row">
-            ${hasMark ? `<span class="dot" style="background:var(--green);"></span>` : ""}
-            ${hasAbs ? `<span class="dot" style="background:var(--badge-abs-text);"></span>` : ""}
-          </span>
-        </button>
-      `;
-    }).join("");
 
     const boardClass = isListMode
       ? "week-board list-mode"
@@ -1058,6 +1041,7 @@
             const lessons = dayLessonsMap[idx];
             const countLabel = lessons.length === 1 ? "1 oră" : `${lessons.length} ore`;
             const normHi = state.highlightedSubject ? normalizeSubject(state.highlightedSubject) : null;
+            const highlightCard = isToday || (isSel && Boolean(state.highlightedSubject));
 
             const rowsHtml = lessons.length === 0
               ? `<div class="label-caption" style="padding:8px 16px 16px;">Nicio lecție înregistrată</div>`
@@ -1092,8 +1076,8 @@
                 }).join("");
 
             return `
-              <div class="card ${isSel || isToday ? "highlighted" : ""}" id="day-card-${esc(dIso)}">
-                <div class="week-day-head" data-select-date="${esc(dIso)}">
+              <div class="card ${highlightCard ? "highlighted" : ""}" id="day-card-${esc(dIso)}">
+                <div class="week-day-head">
                   <div style="display:flex;align-items:center;gap:8px;min-width:0;">
                     <span class="week-day-title">${esc(formatDayHeaderTitle(dIso))}</span>
                     ${isToday ? `<span class="badge-azi">Azi</span>` : ""}
@@ -1112,7 +1096,7 @@
         <button class="glass-icon-btn" data-select-date="${esc(addDaysIso(selIso, -7))}" title="Săptămâna anterioară">${ICONS.left}</button>
         <div class="week-center">
           <span class="week-range-label">${esc(weekRange)}</span>
-          ${selIso !== todayIso ? `<button class="glass-pill-btn" data-select-date="${esc(todayIso)}" style="padding:5px 12px;font-size:12.5px;">Azi</button>` : ""}
+          ${mondayIso !== todayMondayIso ? `<button class="glass-pill-btn" data-select-date="${esc(todayIso)}" style="padding:5px 12px;font-size:12.5px;">Azi</button>` : ""}
           <div class="schedule-layout-toggle" role="group" aria-label="Mod afișare orar">
             <button class="schedule-layout-btn ${!isListMode ? "active" : ""}" data-sched-layout="grid">Grilă</button>
             <button class="schedule-layout-btn ${isListMode ? "active" : ""}" data-sched-layout="list">Listă</button>
@@ -1120,7 +1104,6 @@
         </div>
         <button class="glass-icon-btn" data-select-date="${esc(addDaysIso(selIso, 7))}" title="Săptămâna următoare">${ICONS.right}</button>
       </div>
-      <div class="day-strip">${dayStripHtml}</div>
       ${weekCardsHtml}
     `;
   }
@@ -1589,9 +1572,19 @@
     const ld = state.lessonDetail;
     if (!ld) return "";
     const l = ld.lesson;
+    const accentColor = getSubjectAccentColor(l.subject);
+    const dateLabel = l.dateIso ? formatDayHeaderTitle(l.dateIso) : (l.dateDisplay || "");
+    const metaPills = [
+      l.periodNumber && (l.startTime || l.endTime)
+        ? `Ora ${l.periodNumber} · ${esc(l.startTime)}–${esc(l.endTime)}`
+        : (l.periodNumber ? `Ora ${l.periodNumber}` : ""),
+      l.room ? `Cab. ${esc(l.room)}` : "",
+      l.teacher ? esc(l.teacher) : ""
+    ].filter(Boolean);
+
     let body = "";
     if (ld.loading) {
-      body = `<div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:28px 0;"><span class="spinner"></span><span class="secondary" style="font-size:14px;">Se încarcă detaliile...</span></div>`;
+      body = `<div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:30px 0;"><span class="spinner"></span><span class="secondary" style="font-size:14px;">Se încarcă detaliile...</span></div>`;
     } else if (ld.error) {
       body = `<div class="rose" style="font-size:14px;font-weight:500;">${esc(ld.error)}</div>`;
     } else if (ld.detail) {
@@ -1610,22 +1603,45 @@
         d.isTeza ? `<span class="eval-badge descriptor sm">Teză</span>` : ""
       ].filter(Boolean).join("");
 
+      const topicText = String(d.topic || "").trim();
+      const hwText = String(d.homework || "").trim();
+      const msgText = String(d.teacherMessage || "").trim();
+      const dueShort = d.homeworkDueDate ? formatDisplayShort(d.homeworkDueDate) : "";
+
       body = `
         ${tags ? `<div class="chips-flow">${tags}</div>` : ""}
-        <div class="detail-block">
-          <div class="detail-block-label">Subiectul lecției</div>
-          <div class="detail-block-text">${esc(d.topic || "Necompletat de profesor.")}</div>
-        </div>
-        <div class="detail-block">
-          <div class="detail-block-label">Activități de învățare</div>
-          <div class="detail-block-text">${esc(d.homework || "Fără temă pentru acasă.")}</div>
-        </div>
-        ${d.teacherMessage ? `
-          <div class="detail-block">
-            <div class="detail-block-label">Mesajul profesorului</div>
-            <div class="detail-block-text">${esc(d.teacherMessage)}</div>
+        <div class="lesson-detail-group">
+          <div class="lesson-detail-row">
+            <span class="lesson-detail-icon">${ICONS.book}</span>
+            <div style="flex:1;min-width:0;">
+              <div class="lesson-detail-head">
+                <span class="detail-block-label" style="margin-bottom:0;">Subiectul lecției</span>
+              </div>
+              <div class="lesson-detail-body ${topicText ? "" : "is-empty"}">${esc(topicText || "Necompletat de profesor.")}</div>
+            </div>
           </div>
-        ` : ""}
+          <div class="lesson-detail-row">
+            <span class="lesson-detail-icon">${ICONS.task}</span>
+            <div style="flex:1;min-width:0;">
+              <div class="lesson-detail-head">
+                <span class="detail-block-label" style="margin-bottom:0;">Temă pentru acasă</span>
+                ${dueShort ? `<span class="lesson-due-pill">Pentru ${esc(dueShort)}</span>` : ""}
+              </div>
+              <div class="lesson-detail-body ${hwText ? "" : "is-empty"}">${esc(hwText || "Fără temă pentru acasă.")}</div>
+            </div>
+          </div>
+          ${msgText ? `
+            <div class="lesson-detail-row">
+              <span class="lesson-detail-icon">${ICONS.note}</span>
+              <div style="flex:1;min-width:0;">
+                <div class="lesson-detail-head">
+                  <span class="detail-block-label" style="margin-bottom:0;">Mesajul profesorului</span>
+                </div>
+                <div class="lesson-detail-body">${esc(msgText)}</div>
+              </div>
+            </div>
+          ` : ""}
+        </div>
         ${d.meetingLink ? `
           <a href="${esc(d.meetingLink)}" target="_blank" rel="noopener" style="text-decoration:none;">
             <button type="button" class="btn-primary" style="display:flex;align-items:center;justify-content:center;gap:8px;">Deschide lecția online ${ICONS.external}</button>
@@ -1639,12 +1655,16 @@
         <div class="modal-sheet">
           <div class="sheet-handle"></div>
           <div class="sheet-head">
-            <div style="min-width:0;">
-              <div class="sheet-title">${esc(l.subject)}</div>
-              <div class="sheet-subtitle">Ora ${l.periodNumber} · ${esc(l.startTime)}–${esc(l.endTime)} · ${esc(l.dateDisplay)}</div>
+            <div class="lesson-modal-head-left">
+              <span class="lesson-modal-accent" style="background:${accentColor};"></span>
+              <div style="min-width:0;">
+                <div class="sheet-title">${esc(l.subject)}</div>
+                ${dateLabel ? `<div class="sheet-subtitle">${esc(dateLabel)}</div>` : ""}
+              </div>
             </div>
             <button type="button" id="closeLesson" class="glass-icon-btn" style="width:34px;height:34px;" aria-label="Închide">${ICONS.close}</button>
           </div>
+          ${metaPills.length > 0 ? `<div class="lesson-meta-strip">${metaPills.map((m) => `<span class="lesson-meta-pill">${m}</span>`).join("")}</div>` : ""}
           ${body}
         </div>
       </div>
@@ -1988,15 +2008,14 @@
       const tabBtn = target.closest("[data-tab]");
       if (tabBtn) {
         const nextTab = tabBtn.getAttribute("data-tab");
-        if (nextTab === state.tab && nextTab === "schedule") {
-          state.selectedDateIso = todayIsoLocal();
-          state.pendingScrollCenter = true;
-          render({ part: "tab" });
-          return;
-        }
         state.tab = nextTab;
-        if (nextTab !== "schedule") state.highlightedSubject = null;
-        else state.pendingScrollCenter = true;
+        if (nextTab === "schedule") {
+          state.selectedDateIso = todayIsoLocal();
+          state.highlightedSubject = null;
+          state.pendingScrollCenter = true;
+        } else {
+          state.highlightedSubject = null;
+        }
         render({ part: "tab" });
         return;
       }

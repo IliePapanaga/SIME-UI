@@ -1,9 +1,9 @@
-const CACHE_NAME = "agenda-shell-v17";
+const CACHE_NAME = "agenda-shell-v18";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
-  "/styles.css?v=1.3.0",
-  "/app.js?v=1.3.0",
+  "/styles.css?v=1.3.1",
+  "/app.js?v=1.3.1",
   "/manifest.json",
   "/icon-192.png",
   "/icon-512.png",
