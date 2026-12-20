@@ -149,10 +149,10 @@ private fun sampleSnapshot(): PortalSnapshot = PortalSnapshot(
             ),
             numericGrades = listOf(10, 10, 9),
             qualifiers = emptyList(),
-            teza = null,
-            tezaRaw = null,
+            teza = 10,
+            tezaRaw = "10",
             officialAverage = null,
-            liveAverage = 9.66
+            liveAverage = 9.83
         ),
         SubjectGrades(
             semester = 1,
@@ -210,7 +210,7 @@ fun HomePreview() {
             HomeScreen(
                 snapshot = sampleSnapshot(),
                 scheduleEvents = sampleLessons(),
-                liveOverallAverage = 9.83,
+                liveOverallAverage = 9.91,
                 completedHomeworkIds = emptySet(),
                 onToggleHomework = {},
                 onJumpToScheduleDate = { _, _ -> },
@@ -232,7 +232,7 @@ fun GradesPreview() {
                 selectedSemester = 1,
                 simulatedMarks = emptyMap(),
                 simulatedQualifiers = mapOf("Educație fizică" to listOf("Bine")),
-                liveOverallAverage = 9.83,
+                liveOverallAverage = 9.91,
                 onSelectSemester = {},
                 onAddSimulatedMark = { _, _ -> },
                 onRemoveLastSimulatedMark = {},

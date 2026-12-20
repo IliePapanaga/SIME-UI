@@ -249,9 +249,9 @@ object SimeHtmlParser {
                 )
             }
 
-            val tezaRaw = tezaCell?.text()?.trim()?.takeIf { it.isNotBlank() }
+            val tezaRaw = tezaCell?.text()?.replace('\u00A0', ' ')?.trim()?.takeIf { it.isNotBlank() }
             val teza = tezaRaw?.toIntOrNull()
-            val officialAvg = medCell?.text()?.trim()?.takeIf { it.isNotBlank() }
+            val officialAvg = medCell?.text()?.replace('\u00A0', ' ')?.trim()?.takeIf { it.isNotBlank() }
             val liveAvg = if (GradeCalculator.isDescriptorOnlySubject(subject)) {
                 null
             } else {

@@ -261,4 +261,42 @@ class SimeHtmlParserTest {
         assertEquals(10, mergedEvents[0].numericGrade)
         assertEquals("10/a", mergedEvents[0].badgeText)
     }
+
+    @Test
+    fun parseMainPage_extractsTezaAndNormalizesNbsp() {
+        val html = """
+            <html>
+            <body>
+            <input type="hidden" id="pInstance" value="1">
+            <table id="report_table_sem1">
+              <tbody>
+                <tr><td headers="DISCIPLINA">Matematică</td><td headers="LISTA_EVALUATION1">9, 10, 10, 10</td><td headers="TEZA1">10</td><td headers="MED_SEM1">&nbsp;</td></tr>
+                <tr><td headers="DISCIPLINA">Informatica</td><td headers="LISTA_EVALUATION1"></td><td headers="TEZA1">&nbsp;9&nbsp;</td><td headers="MED_SEM1">9</td></tr>
+                <tr><td headers="DISCIPLINA">Chimie</td><td headers="LISTA_EVALUATION1">10</td><td headers="TEZA1">&nbsp;</td><td headers="MED_SEM1"></td></tr>
+              </tbody>
+            </table>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val snap = SimeHtmlParser.parseMainPage(html)
+        val math = snap.sem1Grades.first { it.subject == "Matematică" }
+        assertEquals(10, math.teza)
+        assertEquals("10", math.tezaRaw)
+        assertNull(math.officialAverage)
+        assertEquals(9.87, math.liveAverage!!, 0.0001)
+
+        val info = snap.sem1Grades.first { it.subject == "Informatica" }
+        assertTrue(info.datedGrades.isEmpty())
+        assertEquals(9, info.teza)
+        assertEquals("9", info.tezaRaw)
+        assertEquals("9", info.officialAverage)
+        assertEquals(9.0, info.liveAverage!!, 0.0001)
+
+        val chem = snap.sem1Grades.first { it.subject == "Chimie" }
+        assertNull(chem.teza)
+        assertNull(chem.tezaRaw)
+        assertNull(chem.officialAverage)
+        assertEquals(10.0, chem.liveAverage!!, 0.0001)
+    }
 }

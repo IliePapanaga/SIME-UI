@@ -1029,10 +1029,16 @@
     const subjects = getEnrichedSemesterSubjects(state.selectedSemester);
     const overall = getLiveOverallAverage(state.selectedSemester);
     const anySim = hasAnySimulated();
+    const getTezaDisplay = (sub) =>
+      String(sub.tezaRaw ?? (sub.teza != null ? sub.teza : "")).replace(/\u00a0/g, " ").trim();
     const totalMarks = subjects.reduce(
-      (a, b) => a + (isDescriptorOnlySubject(b.subject) ? 0 : (b.numericGrades?.length || 0)),
+      (a, b) => a + (isDescriptorOnlySubject(b.subject) ? 0 : ((b.numericGrades?.length || 0) + (b.teza != null ? 1 : 0))),
       0
     );
+    const tezaCount = subjects.filter(
+      (s) => !isDescriptorOnlySubject(s.subject) && (s.teza != null || Boolean(getTezaDisplay(s)))
+    ).length;
+    const tezaSummary = tezaCount > 0 ? ` · ${tezaCount === 1 ? "1 teză" : `${tezaCount} teze`}` : "";
     const gradedCount = subjects.filter((s) => s.liveAverage != null).length;
 
     const cardsHtml = subjects.length === 0
@@ -1041,6 +1047,7 @@
           const evalType = getEvaluationType(sub, subjects);
           const hasSimSub = (state.simMarks[sub.subject]?.length > 0) || (state.simQualifiers[sub.subject]?.length > 0);
           const qualSummary = evalType === "QUALIFIER" ? calculateQualifierSummary(sub.qualifiers, sub.officialAverage) : null;
+          const tezaDisplay = getTezaDisplay(sub);
 
           let rightHeader = "";
           if (evalType === "QUALIFIER") {
@@ -1055,29 +1062,47 @@
             rightHeader = `<span class="muted" style="font-size:18px;font-weight:600;">—</span>`;
           }
 
-          const meta = [
-            sub.tezaRaw ? `Teză: ${sub.tezaRaw}` : "",
-            sub.officialAverage ? `Medie oficială: ${sub.officialAverage}` : ""
-          ].filter(Boolean).join(" · ");
+          const meta = sub.officialAverage ? `Medie oficială: ${sub.officialAverage}` : "";
 
+          const renderGradeKeycap = (dg) => {
+            const clickable = dg.isSimulated || Boolean(dg.dateIso);
+            const dLabel = dg.isSimulated ? "Sim." : (dg.dateDisplay ? formatDisplayShort(dg.dateDisplay) : "");
+            const tierCls = evalType === "DESCRIPTOR_ONLY"
+              ? "tier-desc"
+              : (dg.isSimulated ? "simulated" : getMarkKeycapTier(dg));
+            const attr = dg.isSimulated
+              ? `data-pop-sim="${esc(sub.subject)}|${dg.numericValue == null ? "q" : "n"}"`
+              : (dg.dateIso ? `data-jump="${esc(dg.dateIso)}|${esc(sub.subject)}|1"` : "");
+            return `
+              <div class="mark-keycap ${tierCls} ${clickable ? "clickable" : ""}" ${attr}>
+                <span class="mark-val" style="${dg.rawText.length > 3 ? "font-size:13px;" : ""}">${esc(dg.rawText)}</span>
+                ${dLabel ? `<span style="font-size:10px;font-weight:500;opacity:0.8;">${esc(dLabel)}</span>` : ""}
+              </div>
+            `;
+          };
+
+          const realGrades = (sub.datedGrades || []).filter((dg) => !dg.isSimulated);
+          const simGrades = (sub.datedGrades || []).filter((dg) => dg.isSimulated);
+          let tezaKeycapHtml = "";
+          if (tezaDisplay) {
+            const tezaNum = sub.teza != null
+              ? Number(sub.teza)
+              : (/^\d+([.,]\d+)?$/.test(tezaDisplay) ? parseFloat(tezaDisplay.replace(",", ".")) : null);
+            const tezaTierCls = evalType === "DESCRIPTOR_ONLY"
+              ? "tier-desc"
+              : (tezaNum != null && !Number.isNaN(tezaNum) ? `tier-${getNumericTier(tezaNum)}` : "tier-qual");
+            tezaKeycapHtml = `
+              <div class="mark-keycap teza-keycap ${tezaTierCls}" title="Notă teză semestrială (50% din medie)">
+                <span class="mark-val" style="${tezaDisplay.length > 3 ? "font-size:13px;" : ""}">${esc(tezaDisplay)}</span>
+                <span class="teza-label">Teză</span>
+              </div>
+            `;
+          }
+
+          const hasGradesOrTeza = realGrades.length > 0 || simGrades.length > 0 || Boolean(tezaDisplay);
           let bodyHtml = "";
-          if (sub.datedGrades && sub.datedGrades.length > 0) {
-            bodyHtml = `<div class="hairline" style="margin:10px 0;"></div><div class="chips-flow">${sub.datedGrades.map((dg) => {
-              const clickable = dg.isSimulated || Boolean(dg.dateIso);
-              const dLabel = dg.isSimulated ? "Sim." : (dg.dateDisplay ? formatDisplayShort(dg.dateDisplay) : "");
-              const tierCls = evalType === "DESCRIPTOR_ONLY"
-                ? "tier-desc"
-                : (dg.isSimulated ? "simulated" : getMarkKeycapTier(dg));
-              const attr = dg.isSimulated
-                ? `data-pop-sim="${esc(sub.subject)}|${dg.numericValue == null ? "q" : "n"}"`
-                : (dg.dateIso ? `data-jump="${esc(dg.dateIso)}|${esc(sub.subject)}|1"` : "");
-              return `
-                <div class="mark-keycap ${tierCls} ${clickable ? "clickable" : ""}" ${attr}>
-                  <span class="mark-val" style="${dg.rawText.length > 3 ? "font-size:13px;" : ""}">${esc(dg.rawText)}</span>
-                  ${dLabel ? `<span style="font-size:10px;font-weight:500;opacity:0.8;">${esc(dLabel)}</span>` : ""}
-                </div>
-              `;
-            }).join("")}</div>`;
+          if (hasGradesOrTeza) {
+            bodyHtml = `<div class="hairline" style="margin:10px 0;"></div><div class="chips-flow">${realGrades.map(renderGradeKeycap).join("")}${tezaKeycapHtml}${simGrades.map(renderGradeKeycap).join("")}</div>`;
           } else if (evalType === "DESCRIPTOR_ONLY") {
             bodyHtml = `<div class="descriptor-banner">Evaluare prin descriptori (fără note sau calificative)</div>`;
           } else {
@@ -1109,7 +1134,7 @@
               <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
                 <div style="min-width:0;">
                   <div style="font-size:15px;font-weight:600;">${esc(sub.subject)}</div>
-                  ${meta ? `<div class="muted" style="font-size:11px;margin-top:2px;">${esc(meta)}</div>` : ""}
+                  ${meta ? `<div class="secondary" style="font-size:11px;margin-top:2px;">${esc(meta)}</div>` : ""}
                 </div>
                 ${rightHeader}
               </div>
@@ -1129,7 +1154,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
           <div>
             <div class="kicker">${anySim ? "MEDIA GENERALĂ · SIMULARE" : "MEDIA GENERALĂ · LIVE"}</div>
-            <div class="secondary" style="font-size:12px;margin-top:4px;">${totalMarks} evaluări · ${gradedCount} discipline cu medie</div>
+            <div class="secondary" style="font-size:12px;margin-top:4px;">${totalMarks} evaluări${tezaSummary} · ${gradedCount} discipline cu medie</div>
           </div>
           <div class="${anySim ? "bronze" : ""}" style="font-size:32px;font-weight:300;">
             ${formatAvg(overall)}

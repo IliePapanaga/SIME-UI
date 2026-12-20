@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -123,9 +127,21 @@ fun GradesScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             val gradedCount = subjects.count { it.liveAverage != null }
-                            val totalGrades = subjects.sumOf { it.numericGrades.size }
+                            val totalGrades = subjects.sumOf {
+                                if (GradeCalculator.isDescriptorOnlySubject(it.subject)) 0
+                                else it.numericGrades.size + if (it.teza != null) 1 else 0
+                            }
+                            val tezaCount = subjects.count {
+                                !GradeCalculator.isDescriptorOnlySubject(it.subject) &&
+                                    (it.teza != null || !it.tezaRaw?.replace('\u00A0', ' ')?.trim().isNullOrBlank())
+                            }
+                            val tezaPart = when {
+                                tezaCount == 1 -> "  ·  1 teză"
+                                tezaCount > 1 -> "  ·  $tezaCount teze"
+                                else -> ""
+                            }
                             Text(
-                                text = "$totalGrades evaluări  ·  $gradedCount discipline cu medie",
+                                text = "$totalGrades evaluări$tezaPart  ·  $gradedCount discipline cu medie",
                                 color = colors.textSecondary,
                                 fontSize = 12.sp
                             )
@@ -276,15 +292,11 @@ private fun SubjectGradesCard(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                if (!subject.tezaRaw.isNullOrBlank() || !subject.officialAverage.isNullOrBlank()) {
+                if (!subject.officialAverage.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
-                    val meta = buildList {
-                        if (!subject.tezaRaw.isNullOrBlank()) add("Teză: ${subject.tezaRaw}")
-                        if (!subject.officialAverage.isNullOrBlank()) add("Medie oficială: ${subject.officialAverage}")
-                    }.joinToString("  ·  ")
                     Text(
-                        text = meta,
-                        color = colors.textMuted,
+                        text = "Medie oficială: ${subject.officialAverage}",
+                        color = colors.textSecondary,
                         fontSize = 11.sp
                     )
                 }
@@ -335,8 +347,13 @@ private fun SubjectGradesCard(
             }
         }
 
-        // Prominent Graded Glass Keycaps
-        if (subject.datedGrades.isNotEmpty()) {
+        val tezaDisplay = subject.tezaRaw?.replace('\u00A0', ' ')?.trim()?.takeIf { it.isNotBlank() }
+            ?: subject.teza?.toString()
+        val realGrades = subject.datedGrades.filterNot { it.isSimulated }
+        val simGrades = subject.datedGrades.filter { it.isSimulated }
+
+        // Prominent Graded Glass Keycaps (real grades, Teză keycap, then simulated grades)
+        if (subject.datedGrades.isNotEmpty() || tezaDisplay != null) {
             Spacer(modifier = Modifier.height(10.dp))
             HairlineDivider()
             Spacer(modifier = Modifier.height(10.dp))
@@ -344,7 +361,7 @@ private fun SubjectGradesCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                subject.datedGrades.forEach { dg ->
+                val renderGradeKeycap: @Composable (DatedGrade) -> Unit = { dg ->
                     val isClickable = dg.isSimulated || !dg.dateIso.isNullOrBlank()
                     val numVal = dg.numericValue
                     val (keycapBg, keycapBorder, valueColor) = when {
@@ -412,6 +429,63 @@ private fun SubjectGradesCard(
                         }
                     }
                 }
+
+                realGrades.forEach { renderGradeKeycap(it) }
+
+                if (tezaDisplay != null) {
+                    val tezaNum = subject.teza?.toDouble() ?: tezaDisplay.replace(',', '.').toDoubleOrNull()
+                    val (tezaBg, tezaValueColor) = when {
+                        evaluationType == SubjectEvaluationType.DESCRIPTOR_ONLY ->
+                            (if (colors.isDark) Color(0xFFA5B4FC).copy(alpha = 0.17f) else Color(0xFF4F46E5).copy(alpha = 0.11f)) to
+                                (if (colors.isDark) Color(0xFFC7D2FE) else Color(0xFF3730A3))
+                        tezaNum != null && tezaNum >= 9.0 ->
+                            (if (colors.isDark) Color(0xFFDEBC85).copy(alpha = 0.18f) else Color(0xFFA6762E).copy(alpha = 0.14f)) to
+                                (if (colors.isDark) Color(0xFFF9E8C9) else Color(0xFF6E4711))
+                        tezaNum != null && tezaNum >= 7.0 ->
+                            (if (colors.isDark) Color(0xFFE2E8F0).copy(alpha = 0.15f) else Color(0xFF0F172A).copy(alpha = 0.09f)) to
+                                (if (colors.isDark) Color.White else Color(0xFF0F172A))
+                        tezaNum != null ->
+                            colors.gradeLow.copy(alpha = if (colors.isDark) 0.17f else 0.11f) to
+                                (if (colors.isDark) Color(0xFFFFB4B4) else Color(0xFF991B1B))
+                        else ->
+                            colors.gradeLowMid.copy(alpha = if (colors.isDark) 0.20f else 0.14f) to
+                                (if (colors.isDark) Color(0xFFF3D9B1) else Color(0xFF784F14))
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 56.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(tezaBg, RoundedCornerShape(9.dp))
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    color = tezaValueColor,
+                                    topLeft = Offset.Zero,
+                                    size = Size(size.width, 2.5.dp.toPx())
+                                )
+                            }
+                            .border(1.5.dp, tezaValueColor, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 13.dp, vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = tezaDisplay,
+                            color = tezaValueColor,
+                            fontSize = if (tezaDisplay.length > 3) 13.sp else 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "TEZĂ",
+                            color = tezaValueColor.copy(alpha = 0.95f),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.7.sp
+                        )
+                    }
+                }
+
+                simGrades.forEach { renderGradeKeycap(it) }
             }
         } else if (evaluationType == SubjectEvaluationType.DESCRIPTOR_ONLY) {
             Spacer(modifier = Modifier.height(10.dp))

@@ -977,6 +977,43 @@ html[data-theme="light"] .bottom-nav {
   color: var(--bronze);
 }
 
+.mark-keycap.teza-keycap {
+  min-width: 56px;
+  padding: 7px 13px;
+  border-width: 1.5px;
+  box-shadow: inset 0 2.5px 0 0 currentColor;
+}
+
+.mark-keycap.teza-keycap.tier-high {
+  border-color: var(--badge-high-text);
+}
+
+.mark-keycap.teza-keycap.tier-mid {
+  border-color: var(--badge-mid-text);
+}
+
+.mark-keycap.teza-keycap.tier-low {
+  border-color: var(--badge-low-text);
+}
+
+.mark-keycap.teza-keycap.tier-qual {
+  border-color: var(--badge-qual-text);
+}
+
+.mark-keycap.teza-keycap.tier-desc {
+  border-color: var(--badge-desc-text);
+}
+
+.mark-keycap.teza-keycap .teza-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  line-height: 1.15;
+  margin-top: 1px;
+  opacity: 0.95;
+}
+
 .sim-bar {
   display: flex;
   align-items: center;
