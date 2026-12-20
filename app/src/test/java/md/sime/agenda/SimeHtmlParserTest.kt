@@ -1,5 +1,6 @@
 package md.sime.agenda
 
+import md.sime.agenda.data.LoginAcceptOutcome
 import md.sime.agenda.data.SimeHtmlParser
 import md.sime.agenda.model.GradeCalculator
 import org.junit.Assert.assertEquals
@@ -298,5 +299,196 @@ class SimeHtmlParserTest {
         assertNull(chem.tezaRaw)
         assertNull(chem.officialAverage)
         assertEquals(10.0, chem.liveAverage!!, 0.0001)
+    }
+
+    @Test
+    fun parseMainPage_parsesRawHttpHiddenInputsAndAjaxFragments() {
+        val rawHttpMainHtml = """
+            <html>
+            <body>
+            <input type="hidden" id="pInstance" value="99887766">
+            <input type="hidden" id="P1_ELEVE" value="PAPANAGA ILIE">
+            <input type="hidden" id="P1_CLASS_NAME" value="11C">
+            <input type="hidden" id="P1_PRESENCE_PERCENT" value="92">
+            <input type="hidden" id="P1_HOMEWORK" value="&lt;b&gt;21.12.2026&lt;/b&gt;&lt;li&gt;&lt;span&gt;Fizica:&lt;/span&gt; &lt;span&gt;Ex. 5, pag. 40&lt;/span&gt;&lt;/li&gt;">
+            <input type="hidden" id="P1_LAST_3_EVAL_LIST" value="[{&quot;EVAL_DATE&quot;:&quot;18.12.2026&quot;,&quot;DISCIPLINY_NAME&quot;:&quot;Fizica&quot;,&quot;EVALUATION&quot;:&quot;10&quot;}]">
+            <input type="hidden" id="P1_JSON_ABSENCES" value="[{&quot;lessonDate&quot;:&quot;10.12.2026&quot;,&quot;absenceName&quot;:&quot;Motivat&quot;,&quot;lessonOrderId&quot;:2,&quot;discipliny&quot;:&quot;Matematică&quot;,&quot;cumulativeAbsences&quot;:3,&quot;monthYear&quot;:&quot;Decembrie 2026&quot;},{&quot;lessonDate&quot;:&quot;11.12.2026&quot;,&quot;absenceName&quot;:&quot;Nemotivat&quot;,&quot;lessonOrderId&quot;:4,&quot;discipliny&quot;:&quot;Chimie&quot;,&quot;cumulativeAbsences&quot;:4,&quot;monthYear&quot;:&quot;Decembrie 2026&quot;}]">
+            <nav aria-label="Application">
+              <div class="t-TreeNav">
+                <ul>
+                  <li><a href="/ords/r/agenda/main/main-page?user_eleve_id=OTHER123">PAPANAGA MARIA</a></li>
+                  <li><a href="/ords/r/agenda/main/main-page?user_eleve_id=ILIE456">PAPANAGA ILIE</a></li>
+                </ul>
+              </div>
+            </nav>
+            <div id="RegBadge"></div>
+            <ul id="homework_list"></ul>
+            <ul id="last3-eval"></ul>
+            <table><tbody><tr><td>Unrelated</td><td>Noise</td></tr></tbody></table>
+            <table id="report_table_abs-region">
+              <tbody>
+                <tr><td>Matematică Semestru Motivate Nemotivate Total Semestrul 1 5 1 6 Semestrul 2 0 0 0</td></tr>
+              </tbody>
+            </table>
+            <table id="report_table_R546889360489434893">
+              <tbody>
+                <tr><td>Fizica</td><td>Prof. Țurcan M.</td></tr>
+              </tbody>
+            </table>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val reusitaAjaxHtml = """
+            <div id="sem1">
+              <table class="t-Report-report">
+                <tbody>
+                  <tr><td headers="DISCIPLINA">Fizica</td><td headers="LISTA_EVALUATION1">10, 9</td><td headers="TEZA1">10</td><td headers="MED_SEM1">&nbsp;</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="sem2">
+              <table class="t-Report-report">
+                <tbody>
+                  <tr><td headers="DISCIPLINA">Chimie</td><td headers="LISTA_EVALUATION2">10</td><td headers="TEZA2"></td><td headers="MED_SEM2">10</td></tr>
+                </tbody>
+              </table>
+            </div>
+        """.trimIndent()
+
+        val mesajeAjaxHtml = """
+            <div class="card">
+              <div class="card-header"><span class="date">19 decembrie 2026</span><span class="from">Prof. Țurcan M.</span></div>
+              <div class="card-discipline">Fizica</div>
+              <div class="card-text">Pregătiți laboratorul.</div>
+            </div>
+        """.trimIndent()
+
+        val snap = SimeHtmlParser.parseMainPage(
+            html = rawHttpMainHtml,
+            reusitaHtml = reusitaAjaxHtml,
+            mesajeHtml = mesajeAjaxHtml
+        )
+
+        assertEquals("99887766", snap.sessionId)
+        assertEquals(92, snap.presencePercent)
+
+        // Student option fallback when is-current is absent
+        assertEquals(2, snap.studentOptions.size)
+        assertFalse(snap.studentOptions[0].isSelected)
+        assertTrue(snap.studentOptions[1].isSelected)
+        assertEquals("ILIE456", snap.studentOptions[1].id)
+
+        // Homework from P1_HOMEWORK hidden input
+        assertEquals(1, snap.homeworkItems.size)
+        assertEquals("21.12.2026", snap.homeworkItems[0].date)
+        assertEquals("Fizica", snap.homeworkItems[0].subject)
+        assertEquals("Ex. 5, pag. 40", snap.homeworkItems[0].text)
+
+        // Recent evaluations from P1_LAST_3_EVAL_LIST JSON array
+        assertEquals(1, snap.recentEvaluations.size)
+        assertEquals("18.12.2026", snap.recentEvaluations[0].date)
+        assertEquals("Fizica", snap.recentEvaluations[0].subject)
+        assertEquals("10", snap.recentEvaluations[0].grade)
+
+        // Combined sem1/sem2 AJAX tables without #report_table_sem1 ID
+        assertEquals(1, snap.sem1Grades.size)
+        assertEquals(10, snap.sem1Grades[0].teza)
+        assertEquals(9.75, snap.sem1Grades[0].liveAverage!!, 0.001)
+        assertEquals(1, snap.sem2Grades.size)
+        assertEquals("Chimie", snap.sem2Grades[0].subject)
+
+        // Absences from P1_JSON_ABSENCES + #report_table_abs-region
+        assertEquals(2, snap.dailyAbsences.size)
+        assertTrue(snap.dailyAbsences[0].isMotivated)
+        assertEquals("2", snap.dailyAbsences[0].periodNumber)
+        assertFalse(snap.dailyAbsences[1].isMotivated)
+        assertEquals("4", snap.dailyAbsences[1].periodNumber)
+        assertEquals(1, snap.subjectAbsences.size)
+        assertEquals(6, snap.subjectAbsences[0].sem1Total)
+
+        // Teachers strictly from #report_table_R546889360489434893 (not unrelated table)
+        assertEquals(1, snap.teachers.size)
+        assertEquals("Fizica", snap.teachers[0].subject)
+        assertEquals("Prof. Țurcan M.", snap.teachers[0].teacherName)
+
+        // Messages from raw AJAX fragment without #messageContainer wrapper
+        assertEquals(1, snap.messages.size)
+        assertEquals("Prof. Țurcan M.", snap.messages[0].professor)
+        assertEquals("Pregătiți laboratorul.", snap.messages[0].text)
+    }
+
+    @Test
+    fun extractApexContextAndLoginHelpers_workOnRepresentativeHtml() {
+        val mainHtml = """
+            <html><body>
+              <input type="hidden" name="p_instance" value="123456789">
+              <input type="hidden" id="pContext" value="agenda:main:main-page">
+              <input type="hidden" id="pSalt" value="SALT123">
+              <input type="hidden" id="pPageItemsProtected" value="PROT_VAL">
+              <input type="hidden" id="P1_ELEVE_ID" value="ELEVE99">
+              <input type="hidden" data-for="P1_ELEVE_ID" value="CK_ELEVE">
+              <input type="hidden" id="P1_STUDY_YEAR" value="2026">
+              <script>
+                apex.widget.report.init("sem1", "SEM1\u002FAJAX\u003D1");
+                apex.widget.report.init("sem2", "SEM2\u0026AJAX\u003D2");
+                var cfg = {"ajaxIdentifier":"UkVHSU9OIFRZUEV-fjU0Njg4NjE2\u002Fabc\u003D"};
+              </script>
+            </body></html>
+        """.trimIndent()
+
+        val ctx = SimeHtmlParser.extractMainPageApexContext(mainHtml)
+        assertEquals("123456789", ctx.pInstance)
+        assertEquals("agenda:main:main-page", ctx.pContext)
+        assertEquals("SALT123", ctx.pSalt)
+        assertEquals("PROT_VAL", ctx.pProtected)
+        assertEquals("ELEVE99", ctx.eleveId)
+        assertEquals("CK_ELEVE", ctx.eleveChecksum)
+        assertEquals("SEM1/AJAX=1", ctx.sem1Ajax)
+        assertEquals("SEM2&AJAX=2", ctx.sem2Ajax)
+        assertEquals("UkVHSU9OIFRZUEV-fjU0Njg4NjE2/abc=", ctx.calAjax)
+        assertEquals(2026, ctx.studyYearStart)
+
+        val publicHtml = """
+            <a href="javascript:apex.navigation.dialog('\u002Fords\u002Fr\u002Fagenda\u002Fmain\u002Flogin_desktop?p101_user_type=2&amp;cs=ABC\u0026session\u003D1')">Elev</a>
+        """.trimIndent()
+        val dlgUrl = SimeHtmlParser.extractLoginDialogUrl(publicHtml, apexCode = 2)
+        assertEquals("/ords/r/agenda/main/login_desktop?p101_user_type=2&cs=ABC&session=1", dlgUrl)
+        assertNull(SimeHtmlParser.extractLoginDialogUrl(publicHtml, apexCode = 1))
+
+        val dialogHtml = """
+            <html><body>
+              <input type="hidden" id="pInstance" value="5555">
+              <input type="hidden" id="pPageSubmissionId" value="SUB99">
+              <input type="hidden" id="pContext" value="agenda:main:login">
+              <input type="hidden" id="pSalt" value="DLG_SALT">
+              <input type="hidden" id="pPageItemsProtected" value="DLG_PROT">
+              <input type="hidden" id="P101_USER_TYPE" value="2">
+              <input type="hidden" data-for="P101_USER_TYPE" value="CK_UT">
+              <input type="hidden" id="P101_USER_TYPE_NAME" value="Elev">
+              <input type="hidden" data-for="P101_USER_TYPE_NAME" value="CK_UTN">
+            </body></html>
+        """.trimIndent()
+        val form = SimeHtmlParser.extractLoginDialogForm(dialogHtml)
+        assertNotNull(form)
+        assertEquals("5555", form!!.pInstance)
+        assertEquals("SUB99", form.pSubmissionId)
+        assertEquals("2", form.userTypeValue)
+        assertEquals("CK_UT", form.userTypeChecksum)
+        assertEquals("Elev", form.userTypeNameValue)
+        assertEquals("CK_UTN", form.userTypeNameChecksum)
+
+        // Base64 redirect success
+        val b64 = java.util.Base64.getEncoder().encodeToString("/ords/r/agenda/main/main-page?session=5555".toByteArray())
+        val okOutcome = SimeHtmlParser.parseLoginAcceptResponse("""{"redirectURL":"javascript:location.href=atob('$b64')"}""")
+        assertEquals(LoginAcceptOutcome.Success("/ords/r/agenda/main/main-page?session=5555"), okOutcome)
+
+        // Auth error JSON
+        val errOutcome = SimeHtmlParser.parseLoginAcceptResponse("""{"errors":[{"message":"<b>Parolă incorectă</b>"}]}""")
+        assertEquals(LoginAcceptOutcome.AuthError("Parolă incorectă"), errOutcome)
+
+        // Malformed JSON
+        val badOutcome = SimeHtmlParser.parseLoginAcceptResponse("<html>oops</html>")
+        assertTrue(badOutcome is LoginAcceptOutcome.InvalidResponse)
     }
 }

@@ -16,6 +16,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,11 +28,17 @@ import md.sime.agenda.model.LessonEvent
 import md.sime.agenda.model.UserType
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.FormBody
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 
@@ -90,7 +98,514 @@ class SimeSessionBridge(private val context: Context) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
+        .addInterceptor { chain ->
+            val req = chain.request()
+            if (req.header("User-Agent") == null) {
+                chain.proceed(req.newBuilder().header("User-Agent", BROWSER_UA).build())
+            } else {
+                chain.proceed(req)
+            }
+        }
         .build()
+
+    private class SessionCookieJar : CookieJar {
+        private val cookies = ConcurrentHashMap<String, String>()
+
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            for (cookie in cookies) {
+                val value = cookie.value
+                if (value.isBlank() || value == "\"\"" || value.equals("deleted", ignoreCase = true)) {
+                    this.cookies.remove(cookie.name)
+                } else {
+                    this.cookies[cookie.name] = value
+                }
+            }
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            return cookies.entries.map { (name, value) ->
+                Cookie.Builder()
+                    .domain(url.host)
+                    .path("/")
+                    .name(name)
+                    .value(value)
+                    .build()
+            }
+        }
+
+        fun seedFromCookieManager() {
+            val cm = CookieManager.getInstance()
+            listOf(
+                "$SIME_BASE/ords/r/agenda/main/main-page",
+                "$SIME_BASE/ords/"
+            ).forEach { url ->
+                val raw = cm.getCookie(url) ?: return@forEach
+                for (pair in raw.split(";")) {
+                    val trimmed = pair.trim()
+                    val eqIdx = trimmed.indexOf('=')
+                    if (eqIdx <= 0) continue
+                    val name = trimmed.substring(0, eqIdx).trim()
+                    val value = trimmed.substring(eqIdx + 1).trim()
+                    if (name.isNotBlank() && value.isNotBlank() && value != "\"\"") {
+                        cookies.putIfAbsent(name, value)
+                    }
+                }
+            }
+        }
+
+        fun flushToCookieManager() {
+            val cm = CookieManager.getInstance()
+            cookies.forEach { (name, value) ->
+                val cookieStr = "$name=$value; Path=/; Secure"
+                cm.setCookie("$SIME_BASE/", cookieStr)
+                cm.setCookie("$SIME_BASE/ords/", cookieStr)
+            }
+            cm.flush()
+        }
+    }
+
+    private data class HttpPage(
+        val code: Int,
+        val finalUrl: String,
+        val body: String
+    )
+
+    private sealed class HttpLoginOutcome {
+        data class Success(val page: HttpPage) : HttpLoginOutcome()
+        data class AuthFailure(val message: String) : HttpLoginOutcome()
+        data class Fallback(val reason: String) : HttpLoginOutcome()
+    }
+
+    private sealed class HttpSyncAttempt {
+        data class Success(val result: BridgeResult.Success) : HttpSyncAttempt()
+        data class AuthFailure(val message: String) : HttpSyncAttempt()
+        data class Fallback(val reason: String) : HttpSyncAttempt()
+    }
+
+    private fun newHttpClient(jar: SessionCookieJar): OkHttpClient {
+        return okHttp.newBuilder().cookieJar(jar).build()
+    }
+
+    private fun resolveUrl(pathOrUrl: String): String {
+        return when {
+            pathOrUrl.startsWith("http") -> pathOrUrl
+            pathOrUrl.startsWith("/") -> "$SIME_BASE$pathOrUrl"
+            else -> "$SIME_BASE/ords/r/agenda/main/$pathOrUrl"
+        }
+    }
+
+    private fun httpGet(client: OkHttpClient, urlOrPath: String): HttpPage {
+        val req = Request.Builder()
+            .url(resolveUrl(urlOrPath))
+            .header("Accept", "text/html,application/xhtml+xml,*/*")
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            return HttpPage(
+                code = resp.code,
+                finalUrl = resp.request.url.toString(),
+                body = resp.body?.string().orEmpty()
+            )
+        }
+    }
+
+    private fun httpPostForm(client: OkHttpClient, url: HttpUrl, fields: Map<String, String>): HttpPage {
+        val formBuilder = FormBody.Builder(Charsets.UTF_8)
+        fields.forEach { (k, v) -> formBuilder.add(k, v) }
+        val req = Request.Builder()
+            .url(url)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(formBuilder.build())
+            .build()
+        client.newCall(req).execute().use { resp ->
+            return HttpPage(
+                code = resp.code,
+                finalUrl = resp.request.url.toString(),
+                body = resp.body?.string().orEmpty()
+            )
+        }
+    }
+
+    private fun callApexAjax(
+        client: OkHttpClient,
+        pContext: String,
+        fields: Map<String, String>
+    ): HttpPage {
+        val url = "$SIME_BASE/ords/wwv_flow.ajax".toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("p_context", pContext)
+            .build()
+        return httpPostForm(client, url, fields)
+    }
+
+    private fun buildReportPayloadJson(ctx: MainPageApexContext): String {
+        val itemsToSubmit = JSONArray()
+        if (ctx.eleveId.isNotBlank()) {
+            itemsToSubmit.put(
+                JSONObject()
+                    .put("n", "P1_ELEVE_ID")
+                    .put("v", ctx.eleveId)
+                    .put("ck", ctx.eleveChecksum)
+            )
+        }
+        val pageItems = JSONObject()
+            .put("itemsToSubmit", itemsToSubmit)
+            .put("protected", ctx.pProtected)
+            .put("rowVersion", "")
+            .put("formRegionChecksums", JSONArray())
+        return JSONObject()
+            .put("pageItems", pageItems)
+            .put("salt", ctx.pSalt)
+            .toString()
+    }
+
+    private fun buildSaltPayloadJson(salt: String): String {
+        return JSONObject().put("salt", salt).toString()
+    }
+
+    private fun performHttpApexLogin(
+        client: OkHttpClient,
+        username: String,
+        password: String,
+        userType: UserType
+    ): HttpLoginOutcome {
+        val pubPage = httpGet(client, PUBLIC_URL)
+        val dlgUrl = SimeHtmlParser.extractLoginDialogUrl(pubPage.body, userType.apexCode)
+            ?: return HttpLoginOutcome.Fallback("login_desktop URL negăsit")
+
+        val dlgPage = httpGet(client, dlgUrl)
+        val form = SimeHtmlParser.extractLoginDialogForm(dlgPage.body)
+            ?: return HttpLoginOutcome.Fallback("formular login necitit")
+
+        val itemsToSubmit = JSONArray()
+            .put(
+                JSONObject()
+                    .put("n", "P101_USER_TYPE")
+                    .put("v", form.userTypeValue)
+                    .put("ck", form.userTypeChecksum)
+            )
+            .put(
+                JSONObject()
+                    .put("n", "P101_USER_TYPE_NAME")
+                    .put("v", form.userTypeNameValue)
+                    .put("ck", form.userTypeNameChecksum)
+            )
+            .put(
+                JSONObject()
+                    .put("n", "P101_USERNAME")
+                    .put("v", username.trim())
+            )
+            .put(
+                JSONObject()
+                    .put("n", "P101_PASSWORD")
+                    .put("v", password)
+            )
+
+        val pJson = JSONObject()
+            .put(
+                "pageItems",
+                JSONObject()
+                    .put("itemsToSubmit", itemsToSubmit)
+                    .put("protected", form.pProtected)
+                    .put("rowVersion", "")
+                    .put("formRegionChecksums", JSONArray())
+            )
+            .put("salt", form.pSalt)
+            .toString()
+
+        val acceptUrl = "$SIME_BASE/ords/wwv_flow.accept".toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("p_context", form.pContext)
+            .build()
+
+        val acceptPage = httpPostForm(
+            client = client,
+            url = acceptUrl,
+            fields = mapOf(
+                "p_flow_id" to "104",
+                "p_flow_step_id" to "101",
+                "p_instance" to form.pInstance,
+                "p_debug" to "",
+                "p_request" to "LOGIN",
+                "p_reload_on_submit" to "S",
+                "p_page_submission_id" to form.pSubmissionId,
+                "p_json" to pJson
+            )
+        )
+
+        return when (val outcome = SimeHtmlParser.parseLoginAcceptResponse(acceptPage.body)) {
+            is LoginAcceptOutcome.AuthError -> HttpLoginOutcome.AuthFailure(outcome.message)
+            is LoginAcceptOutcome.InvalidResponse -> HttpLoginOutcome.Fallback(outcome.reason)
+            is LoginAcceptOutcome.Success -> {
+                val mainPage = httpGet(client, outcome.redirectPath)
+                if (mainPage.code in 200..299 &&
+                    mainPage.finalUrl.contains("/main-page") &&
+                    mainPage.body.contains("RegBadge")
+                ) {
+                    HttpLoginOutcome.Success(mainPage)
+                } else {
+                    HttpLoginOutcome.AuthFailure("Sesiunea nu s-a putut deschide după autentificare.")
+                }
+            }
+        }
+    }
+
+    private fun switchStudentIfNeededHttp(
+        client: OkHttpClient,
+        mainPage: HttpPage,
+        targetStudentId: String?
+    ): HttpPage {
+        if (targetStudentId.isNullOrBlank()) return mainPage
+        val options = SimeHtmlParser.parseStudentOptionsFromHtml(mainPage.body)
+        val targetOpt = options.firstOrNull { it.id == targetStudentId } ?: return mainPage
+        if (targetOpt.isSelected || targetOpt.switchUrl.isBlank()) return mainPage
+        return runCatching {
+            val switched = httpGet(client, targetOpt.switchUrl)
+            if (switched.code in 200..299 &&
+                switched.finalUrl.contains("/main-page") &&
+                switched.body.contains("RegBadge")
+            ) {
+                switched
+            } else {
+                mainPage
+            }
+        }.getOrDefault(mainPage)
+    }
+
+    private fun openMainPageHttp(
+        username: String,
+        password: String,
+        userType: UserType,
+        targetMainUrl: String?
+    ): Triple<SessionCookieJar, OkHttpClient, HttpLoginOutcome>? {
+        val targetStudentId = SimeHtmlParser.extractUserEleveId(targetMainUrl)
+        if (!targetMainUrl.isNullOrBlank()) {
+            val reusedJar = SessionCookieJar().apply { seedFromCookieManager() }
+            val reusedClient = newHttpClient(reusedJar)
+            val probe = runCatching { httpGet(reusedClient, targetMainUrl) }.getOrNull()
+            if (probe != null &&
+                probe.code in 200..299 &&
+                probe.finalUrl.contains("/main-page") &&
+                probe.body.contains("RegBadge")
+            ) {
+                val switched = switchStudentIfNeededHttp(reusedClient, probe, targetStudentId)
+                return Triple(reusedJar, reusedClient, HttpLoginOutcome.Success(switched))
+            }
+        }
+
+        val freshJar = SessionCookieJar()
+        val freshClient = newHttpClient(freshJar)
+        return when (val loginOutcome = performHttpApexLogin(freshClient, username, password, userType)) {
+            is HttpLoginOutcome.Success -> {
+                val switched = switchStudentIfNeededHttp(freshClient, loginOutcome.page, targetStudentId)
+                Triple(freshJar, freshClient, HttpLoginOutcome.Success(switched))
+            }
+            else -> Triple(freshJar, freshClient, loginOutcome)
+        }
+    }
+
+    private suspend fun fetchPortalViaHttp(
+        username: String,
+        password: String,
+        userType: UserType,
+        prefetchSemesterMonths: Boolean,
+        targetMainUrl: String?
+    ): HttpSyncAttempt = withContext(Dispatchers.IO) {
+        val startMs = System.currentTimeMillis()
+        val targetStudentId = SimeHtmlParser.extractUserEleveId(targetMainUrl)
+
+        var reusedSession = false
+        var jar = SessionCookieJar()
+        var client = newHttpClient(jar)
+        var mainPage: HttpPage? = null
+
+        if (!targetMainUrl.isNullOrBlank()) {
+            jar.seedFromCookieManager()
+            val probe = runCatching { httpGet(client, targetMainUrl) }.getOrNull()
+            if (probe != null &&
+                probe.code in 200..299 &&
+                probe.finalUrl.contains("/main-page") &&
+                probe.body.contains("RegBadge")
+            ) {
+                mainPage = switchStudentIfNeededHttp(client, probe, targetStudentId)
+                reusedSession = true
+            }
+        }
+
+        if (mainPage == null) {
+            jar = SessionCookieJar()
+            client = newHttpClient(jar)
+            when (val loginOutcome = performHttpApexLogin(client, username, password, userType)) {
+                is HttpLoginOutcome.AuthFailure -> return@withContext HttpSyncAttempt.AuthFailure(loginOutcome.message)
+                is HttpLoginOutcome.Fallback -> return@withContext HttpSyncAttempt.Fallback(loginOutcome.reason)
+                is HttpLoginOutcome.Success -> {
+                    mainPage = switchStudentIfNeededHttp(client, loginOutcome.page, targetStudentId)
+                }
+            }
+        }
+
+        val ctx = SimeHtmlParser.extractMainPageApexContext(mainPage.body)
+        if (ctx.pInstance.isBlank() || ctx.pContext.isBlank() || ctx.pSalt.isBlank() ||
+            (ctx.sem1Ajax.isBlank() && ctx.sem2Ajax.isBlank())
+        ) {
+            return@withContext HttpSyncAttempt.Fallback("context APEX incomplet")
+        }
+
+        val reportPayload = buildReportPayloadJson(ctx)
+        val saltPayload = buildSaltPayloadJson(ctx.pSalt)
+        val (calStart, calEnd) = if (prefetchSemesterMonths) {
+            "${ctx.studyYearStart}0825000000" to "${ctx.studyYearStart + 1}0620000000"
+        } else {
+            val ym = YearMonth.now()
+            val fmt = DateTimeFormatter.ofPattern("yyyyMMdd")
+            "${ym.atDay(1).format(fmt)}000000" to "${ym.atEndOfMonth().format(fmt)}235959"
+        }
+
+        val (sem1Body, sem2Body, calBody, msgBody) = coroutineScope {
+            val sem1Deferred = async(Dispatchers.IO) {
+                if (ctx.sem1Ajax.isBlank()) "" else callApexAjax(
+                    client = client,
+                    pContext = ctx.pContext,
+                    fields = mapOf(
+                        "p_flow_id" to "104",
+                        "p_flow_step_id" to "1",
+                        "p_instance" to ctx.pInstance,
+                        "p_debug" to "",
+                        "p_request" to "PLUGIN=${ctx.sem1Ajax}",
+                        "p_widget_action" to "reset",
+                        "x01" to "44763502292407793",
+                        "p_json" to reportPayload
+                    )
+                ).body
+            }
+            val sem2Deferred = async(Dispatchers.IO) {
+                if (ctx.sem2Ajax.isBlank()) "" else callApexAjax(
+                    client = client,
+                    pContext = ctx.pContext,
+                    fields = mapOf(
+                        "p_flow_id" to "104",
+                        "p_flow_step_id" to "1",
+                        "p_instance" to ctx.pInstance,
+                        "p_debug" to "",
+                        "p_request" to "PLUGIN=${ctx.sem2Ajax}",
+                        "p_widget_action" to "reset",
+                        "x01" to "50916749730695550",
+                        "p_json" to reportPayload
+                    )
+                ).body
+            }
+            val calDeferred = async(Dispatchers.IO) {
+                if (ctx.calAjax.isBlank()) "[]" else callApexAjax(
+                    client = client,
+                    pContext = ctx.pContext,
+                    fields = mapOf(
+                        "p_flow_id" to "104",
+                        "p_flow_step_id" to "1",
+                        "p_instance" to ctx.pInstance,
+                        "p_debug" to "",
+                        "p_request" to "PLUGIN=${ctx.calAjax}",
+                        "x01" to "GET",
+                        "x02" to calStart,
+                        "x03" to calEnd,
+                        "p_json" to saltPayload
+                    )
+                ).body
+            }
+            val msgDeferred = async(Dispatchers.IO) {
+                if (ctx.eleveId.isBlank()) "" else callApexAjax(
+                    client = client,
+                    pContext = ctx.pContext,
+                    fields = mapOf(
+                        "p_flow_id" to "104",
+                        "p_flow_step_id" to "1",
+                        "p_instance" to ctx.pInstance,
+                        "p_debug" to "",
+                        "p_request" to "APPLICATION_PROCESS=get_messages",
+                        "x01" to ctx.eleveId,
+                        "p_json" to saltPayload
+                    )
+                ).body
+            }
+            listOf(sem1Deferred.await(), sem2Deferred.await(), calDeferred.await(), msgDeferred.await())
+        }
+
+        if (ctx.calAjax.isNotBlank() && !calBody.trim().startsWith("[")) {
+            return@withContext HttpSyncAttempt.Fallback("răspuns calendar neașteptat")
+        }
+
+        val events = SimeHtmlParser.parseCalendarEventsJson(calBody)
+        val reusitaHtml = "<div id=\"sem1\">$sem1Body</div>\n<div id=\"sem2\">$sem2Body</div>"
+        jar.flushToCookieManager()
+
+        Log.i(
+            "SimeBridge",
+            "Fast HTTP sync succeeded in ${System.currentTimeMillis() - startMs}ms (reusedSession=$reusedSession, events=${events.size})"
+        )
+
+        HttpSyncAttempt.Success(
+            BridgeResult.Success(
+                mainPageUrl = mainPage.finalUrl,
+                mainPageHtml = mainPage.body,
+                reusitaHtml = reusitaHtml,
+                dosarHtml = null,
+                absenteHtml = null,
+                mesajeHtml = msgBody.takeIf { it.isNotBlank() },
+                calendarEvents = events
+            )
+        )
+    }
+
+    private suspend fun fetchCalendarMonthViaHttp(
+        targetDateIso: String,
+        username: String,
+        password: String,
+        userType: UserType,
+        targetMainUrl: String?
+    ): Result<Pair<String, List<LessonEvent>>>? = withContext(Dispatchers.IO) {
+        val opened = runCatching {
+            openMainPageHttp(username, password, userType, targetMainUrl)
+        }.getOrNull() ?: return@withContext null
+
+        val (jar, client, loginOutcome) = opened
+        val mainPage = when (loginOutcome) {
+            is HttpLoginOutcome.Success -> loginOutcome.page
+            is HttpLoginOutcome.AuthFailure -> return@withContext Result.failure(Exception(loginOutcome.message))
+            is HttpLoginOutcome.Fallback -> return@withContext null
+        }
+
+        val ctx = SimeHtmlParser.extractMainPageApexContext(mainPage.body)
+        if (ctx.pInstance.isBlank() || ctx.pContext.isBlank() || ctx.pSalt.isBlank() || ctx.calAjax.isBlank()) {
+            return@withContext null
+        }
+
+        val targetDate = runCatching { LocalDate.parse(targetDateIso) }.getOrElse { LocalDate.now() }
+        val ym = YearMonth.from(targetDate)
+        val fmt = DateTimeFormatter.ofPattern("yyyyMMdd")
+        val calStart = "${ym.atDay(1).format(fmt)}000000"
+        val calEnd = "${ym.atEndOfMonth().format(fmt)}235959"
+
+        val calBody = runCatching {
+            callApexAjax(
+                client = client,
+                pContext = ctx.pContext,
+                fields = mapOf(
+                    "p_flow_id" to "104",
+                    "p_flow_step_id" to "1",
+                    "p_instance" to ctx.pInstance,
+                    "p_debug" to "",
+                    "p_request" to "PLUGIN=${ctx.calAjax}",
+                    "x01" to "GET",
+                    "x02" to calStart,
+                    "x03" to calEnd,
+                    "p_json" to buildSaltPayloadJson(ctx.pSalt)
+                )
+            ).body
+        }.getOrNull() ?: return@withContext null
+
+        if (!calBody.trim().startsWith("[")) return@withContext null
+        jar.flushToCookieManager()
+        Result.success(mainPage.finalUrl to SimeHtmlParser.parseCalendarEventsJson(calBody))
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createOrResetWebView(onUrlReached: (String) -> Unit): WebView {
@@ -213,10 +728,35 @@ class SimeSessionBridge(private val context: Context) {
             okHttp.newCall(req).execute().use { resp ->
                 val finalUrl = resp.request.url.toString()
                 val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful && finalUrl.contains("/main-page") && body.contains("homework_list")) {
+                if (resp.isSuccessful && finalUrl.contains("/main-page") && body.contains("RegBadge")) {
+                    val ctx = SimeHtmlParser.extractMainPageApexContext(body)
+                    val mesajeHtml = if (ctx.eleveId.isNotBlank() &&
+                        ctx.pInstance.isNotBlank() &&
+                        ctx.pContext.isNotBlank() &&
+                        ctx.pSalt.isNotBlank()
+                    ) {
+                        runCatching {
+                            callApexAjax(
+                                client = okHttp,
+                                pContext = ctx.pContext,
+                                fields = mapOf(
+                                    "p_flow_id" to "104",
+                                    "p_flow_step_id" to "1",
+                                    "p_instance" to ctx.pInstance,
+                                    "p_debug" to "",
+                                    "p_request" to "APPLICATION_PROCESS=get_messages",
+                                    "x01" to ctx.eleveId,
+                                    "p_json" to buildSaltPayloadJson(ctx.pSalt)
+                                )
+                            ).body.takeIf { it.isNotBlank() }
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
                     BridgeResult.Success(
                         mainPageUrl = finalUrl,
                         mainPageHtml = body,
+                        mesajeHtml = mesajeHtml,
                         calendarEvents = emptyList()
                     )
                 } else {
@@ -233,6 +773,44 @@ class SimeSessionBridge(private val context: Context) {
         prefetchSemesterMonths: Boolean = true,
         targetMainUrl: String? = null
     ): BridgeResult = mutex.withLock {
+        val httpAttempt = runCatching {
+            fetchPortalViaHttp(
+                username = username,
+                password = password,
+                userType = userType,
+                prefetchSemesterMonths = prefetchSemesterMonths,
+                targetMainUrl = targetMainUrl
+            )
+        }
+
+        val fallbackReason = httpAttempt.fold(
+            onSuccess = { attempt ->
+                when (attempt) {
+                    is HttpSyncAttempt.Success -> return@withLock attempt.result
+                    is HttpSyncAttempt.AuthFailure -> return@withLock BridgeResult.Failure(attempt.message, isAuthFailure = true)
+                    is HttpSyncAttempt.Fallback -> attempt.reason
+                }
+            },
+            onFailure = { err -> err.message ?: err.javaClass.simpleName }
+        )
+
+        Log.w("SimeBridge", "Fast HTTP sync failed ($fallbackReason); falling back to WebView")
+        loginAndFetchPortalViaWebView(
+            username = username,
+            password = password,
+            userType = userType,
+            prefetchSemesterMonths = prefetchSemesterMonths,
+            targetMainUrl = targetMainUrl
+        )
+    }
+
+    private suspend fun loginAndFetchPortalViaWebView(
+        username: String,
+        password: String,
+        userType: UserType,
+        prefetchSemesterMonths: Boolean = true,
+        targetMainUrl: String? = null
+    ): BridgeResult {
         capturedCalendarJsonBatches.clear()
         val webViewHolder = arrayOfNulls<WebView>(1)
 
@@ -244,9 +822,9 @@ class SimeSessionBridge(private val context: Context) {
                 userType = userType,
                 targetMainUrl = targetMainUrl
             )
-            if (initFailure != null) return@withLock initFailure
+            if (initFailure != null) return initFailure
             val wv = webViewHolder[0]
-                ?: return@withLock BridgeResult.Failure("Nu s-a putut inițializa motorul WebView.")
+                ?: return BridgeResult.Failure("Nu s-a putut inițializa motorul WebView.")
 
             // Step 3: Wait for main-page DOM (Dashboard + hidden P1_* items)
             waitForCondition(10000L) {
@@ -289,14 +867,14 @@ class SimeSessionBridge(private val context: Context) {
             val html = if (baseHtml.contains("RegBadge")) baseHtml
             else evalJsString(wv, "document.documentElement.outerHTML")
             if (html.isBlank() || !html.contains("RegBadge")) {
-                return@withLock BridgeResult.Failure("Nu s-au putut încărca datele de pe pagina principală SIME.")
+                return BridgeResult.Failure("Nu s-au putut încărca datele de pe pagina principală SIME.")
             }
 
             collectJsBatchesIntoQueue(wv)
             val allEvents = parseAndMergeAllBatches()
             CookieManager.getInstance().flush()
 
-            BridgeResult.Success(
+            return BridgeResult.Success(
                 mainPageUrl = finalUrl,
                 mainPageHtml = html,
                 reusitaHtml = reusitaHtml,
@@ -306,7 +884,7 @@ class SimeSessionBridge(private val context: Context) {
                 calendarEvents = allEvents
             )
         } catch (t: Throwable) {
-            BridgeResult.Failure("Eroare la sincronizare: ${t.message ?: "necunoscută"}")
+            return BridgeResult.Failure("Eroare la sincronizare: ${t.message ?: "necunoscută"}")
         } finally {
             destroyWebView(webViewHolder)
         }
@@ -319,6 +897,32 @@ class SimeSessionBridge(private val context: Context) {
         userType: UserType,
         targetMainUrl: String?
     ): Result<Pair<String, List<LessonEvent>>> = mutex.withLock {
+        val httpResult = fetchCalendarMonthViaHttp(
+            targetDateIso = targetDateIso,
+            username = username,
+            password = password,
+            userType = userType,
+            targetMainUrl = targetMainUrl
+        )
+        if (httpResult != null) return@withLock httpResult
+
+        Log.w("SimeBridge", "Fast HTTP calendar month failed; falling back to WebView")
+        fetchCalendarMonthForDateViaWebView(
+            targetDateIso = targetDateIso,
+            username = username,
+            password = password,
+            userType = userType,
+            targetMainUrl = targetMainUrl
+        )
+    }
+
+    private suspend fun fetchCalendarMonthForDateViaWebView(
+        targetDateIso: String,
+        username: String,
+        password: String,
+        userType: UserType,
+        targetMainUrl: String?
+    ): Result<Pair<String, List<LessonEvent>>> {
         capturedCalendarJsonBatches.clear()
         val webViewHolder = arrayOfNulls<WebView>(1)
 
@@ -330,9 +934,9 @@ class SimeSessionBridge(private val context: Context) {
                 userType = userType,
                 targetMainUrl = targetMainUrl
             )
-            if (initFailure != null) return@withLock Result.failure(Exception(initFailure.message))
+            if (initFailure != null) return Result.failure(Exception(initFailure.message))
             val wv = webViewHolder[0]
-                ?: return@withLock Result.failure(Exception("WebView indisponibil."))
+                ?: return Result.failure(Exception("WebView indisponibil."))
 
             waitForCondition(10000L) {
                 evalJsString(wv, "document.readyState") == "complete" && hasDashboardContent(wv)
@@ -358,9 +962,9 @@ class SimeSessionBridge(private val context: Context) {
             collectJsBatchesIntoQueue(wv)
             val events = parseAndMergeAllBatches()
             CookieManager.getInstance().flush()
-            Result.success(finalUrl to events)
+            return Result.success(finalUrl to events)
         } catch (t: Throwable) {
-            Result.failure(t)
+            return Result.failure(t)
         } finally {
             destroyWebView(webViewHolder)
         }
@@ -903,7 +1507,10 @@ class SimeSessionBridge(private val context: Context) {
     class SessionExpiredException(message: String) : Exception(message)
 
     companion object {
-        const val PUBLIC_URL = "https://agenda.sime.md/ords/r/agenda/main/public"
-        const val MAIN_BASE_URL = "https://agenda.sime.md/ords/r/agenda/main/main-page"
+        private const val SIME_BASE = "https://agenda.sime.md"
+        private const val BROWSER_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        const val PUBLIC_URL = "$SIME_BASE/ords/r/agenda/main/public"
+        const val MAIN_BASE_URL = "$SIME_BASE/ords/r/agenda/main/main-page"
     }
 }

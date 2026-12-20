@@ -207,7 +207,10 @@ class SimeRepository private constructor(context: Context) {
         // Fast HTTP check first; fallback to headless WebView only if session expired
         val fast = bridge.fetchFastWithExistingSession(cacheStore.getLastMainPageUrl())
         if (fast is BridgeResult.Success) {
-            val freshMsgOnly = SimeHtmlParser.parseMainPage(fast.mainPageHtml)
+            val freshMsgOnly = SimeHtmlParser.parseMainPage(
+                html = fast.mainPageHtml,
+                mesajeHtml = fast.mesajeHtml
+            )
             cacheStore.saveLastMainPageUrl(fast.mainPageUrl)
             val newMessages = computeUnseenMessages(freshMsgOnly.messages, previousSnapshot, previousIds, wasInitialized)
             if (freshMsgOnly.messages.isNotEmpty()) {

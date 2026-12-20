@@ -16,9 +16,44 @@ import md.sime.agenda.model.SubjectGrades
 import md.sime.agenda.model.SubjectTeacher
 import md.sime.agenda.model.TeacherMessage
 import org.json.JSONArray
+import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.jsoup.parser.Parser
+import java.time.LocalDate
+import java.util.Base64
+
+data class MainPageApexContext(
+    val pInstance: String,
+    val pContext: String,
+    val pSalt: String,
+    val pProtected: String,
+    val eleveId: String,
+    val eleveChecksum: String,
+    val sem1Ajax: String,
+    val sem2Ajax: String,
+    val calAjax: String,
+    val studyYearStart: Int
+)
+
+data class LoginDialogForm(
+    val pInstance: String,
+    val pSubmissionId: String,
+    val pContext: String,
+    val pSalt: String,
+    val pProtected: String,
+    val userTypeValue: String,
+    val userTypeChecksum: String,
+    val userTypeNameValue: String,
+    val userTypeNameChecksum: String
+)
+
+sealed class LoginAcceptOutcome {
+    data class Success(val redirectPath: String) : LoginAcceptOutcome()
+    data class AuthError(val message: String) : LoginAcceptOutcome()
+    data class InvalidResponse(val reason: String) : LoginAcceptOutcome()
+}
 
 object SimeHtmlParser {
 
@@ -37,7 +72,7 @@ object SimeHtmlParser {
 
         val sessionId = doc.selectFirst("#pInstance")?.attr("value")?.trim().orEmpty()
         val profile = parseStudentProfile(doc, dosarDoc)
-        val studentOptions = parseStudentOptions(doc)
+        val studentOptions = parseStudentOptions(doc, profile.fullName)
         val presencePercent = parsePresencePercent(doc)
         val homework = parseHomework(doc)
         val recentEvals = parseRecentEvaluations(doc)
@@ -49,11 +84,11 @@ object SimeHtmlParser {
         val sem1Enriched = GradeCalculator.enrichGradesWithDates(sem1Raw, recentEvals, emptyList())
         val sem2Enriched = GradeCalculator.enrichGradesWithDates(sem2Raw, recentEvals, emptyList())
 
-        val dailyAbsences = parseDailyAbsences(absenteDoc)
-        val subjectAbsences = parseSubjectAbsences(absenteDoc)
+        val dailyAbsences = parseDailyAbsences(doc, absenteDoc)
+        val subjectAbsences = parseSubjectAbsences(doc, absenteDoc)
         val cumulativeAbsences = parseCumulativeAbsences(doc, absenteDoc, dailyAbsences, subjectAbsences)
         val messages = parseMessages(mesajeDoc)
-        val teachers = parseTeachers(dosarDoc)
+        val teachers = parseTeachers(doc, dosarDoc, hasSeparateDosarHtml = !dosarHtml.isNullOrBlank())
 
         return PortalSnapshot(
             updatedAtMillis = System.currentTimeMillis(),
@@ -131,20 +166,43 @@ object SimeHtmlParser {
         )
     }
 
-    private fun parseStudentOptions(doc: Document): List<StudentOption> {
+    fun parseStudentOptionsFromHtml(html: String, fullName: String = ""): List<StudentOption> {
+        if (html.isBlank()) return emptyList()
+        val doc = Jsoup.parse(html)
+        val resolvedName = fullName.ifBlank {
+            doc.selectFirst("#student-name")?.text()?.trim() ?: hiddenValue(doc, "P1_ELEVE")
+        }
+        return parseStudentOptions(doc, resolvedName)
+    }
+
+    private fun parseStudentOptions(doc: Document, fullName: String = ""): List<StudentOption> {
         val seenIds = HashSet<String>()
-        return doc.select("#t_TreeNav a, .t-TreeNav a, nav[aria-label='Application'] a").mapNotNull { link ->
+        val options = doc.select("#t_TreeNav a, .t-TreeNav a, nav[aria-label='Application'] a").mapNotNull { link ->
             val href = link.attr("href").trim()
             val name = link.text().replace(Regex("\\[.*?]"), "").trim()
             if (name.isBlank() || href.isBlank()) return@mapNotNull null
-            val id = Regex("user_eleve_id=([A-Za-z0-9]+)").find(href)?.groupValues?.get(1) ?: name
+            val id = extractUserEleveId(href) ?: name
             if (!seenIds.add(id)) return@mapNotNull null
             val li = link.closest("li")
             val selected = li?.hasClass("is-current") == true ||
                 li?.attr("data-current")?.equals("true", ignoreCase = true) == true ||
                 link.attr("aria-selected") == "true"
             StudentOption(id = id, name = name, switchUrl = href, isSelected = selected)
+        }.toMutableList()
+
+        if (options.isNotEmpty() && options.none { it.isSelected }) {
+            val normFull = fullName.replace(Regex("\\s+"), " ").trim().lowercase()
+            val matchIdx = when {
+                normFull.isNotBlank() -> options.indexOfFirst {
+                    it.name.replace(Regex("\\s+"), " ").trim().lowercase() == normFull
+                }
+                else -> -1
+            }.let { idx -> if (idx >= 0) idx else if (options.size == 1) 0 else -1 }
+            if (matchIdx >= 0) {
+                options[matchIdx] = options[matchIdx].copy(isSelected = true)
+            }
         }
+        return options
     }
 
     private fun parsePresencePercent(doc: Document): Int {
@@ -159,10 +217,18 @@ object SimeHtmlParser {
     }
 
     private fun parseHomework(doc: Document): List<HomeworkItem> {
-        val list = doc.selectFirst("#homework_list") ?: return emptyList()
+        val domList = doc.selectFirst("#homework_list")
+        val container = if (domList != null && domList.select("li").isNotEmpty()) {
+            domList
+        } else {
+            val rawHidden = hiddenValue(doc, "P1_HOMEWORK")
+            if (rawHidden.isBlank()) return emptyList()
+            val frag = Jsoup.parseBodyFragment(rawHidden)
+            frag.selectFirst("ul") ?: frag.body()
+        }
         val items = mutableListOf<HomeworkItem>()
         var currentDate = ""
-        list.children().forEach { child ->
+        container.children().forEach { child ->
             when (child.tagName().lowercase()) {
                 "b", "strong" -> currentDate = child.text().trim()
                 "li" -> {
@@ -188,7 +254,45 @@ object SimeHtmlParser {
     }
 
     private fun parseRecentEvaluations(doc: Document): List<RecentEvaluation> {
-        return doc.select("#last3-eval li").mapNotNull { li ->
+        val domItems = doc.select("#last3-eval li")
+        if (domItems.isNotEmpty()) {
+            return domItems.mapNotNull { li ->
+                val date = li.selectFirst(".eval-date")?.text()?.trim().orEmpty()
+                val subject = li.selectFirst(".eval-discipline")?.text()?.trim()?.removeSuffix(":")?.trim().orEmpty()
+                val grade = li.selectFirst(".grade")?.text()?.trim().orEmpty()
+                if (subject.isBlank() && grade.isBlank()) null
+                else RecentEvaluation(date = date, subject = subject, grade = grade)
+            }
+        }
+
+        val rawHidden = hiddenValue(doc, "P1_LAST_3_EVAL_LIST").trim()
+        if (rawHidden.isBlank()) return emptyList()
+        if (rawHidden.startsWith("[")) {
+            return runCatching {
+                val arr = JSONArray(rawHidden)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val date = item.optString("EVAL_DATE")
+                            .ifBlank { item.optString("evalDate") }
+                            .ifBlank { item.optString("date") }
+                            .trim()
+                        val subject = item.optString("DISCIPLINY_NAME")
+                            .ifBlank { item.optString("discipline") }
+                            .ifBlank { item.optString("subject") }
+                            .trim()
+                        val grade = item.optString("EVALUATION")
+                            .ifBlank { item.optString("grade") }
+                            .trim()
+                        if (subject.isNotBlank() || grade.isNotBlank()) {
+                            add(RecentEvaluation(date = date, subject = subject, grade = grade))
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        return Jsoup.parseBodyFragment(rawHidden).select("li").mapNotNull { li ->
             val date = li.selectFirst(".eval-date")?.text()?.trim().orEmpty()
             val subject = li.selectFirst(".eval-discipline")?.text()?.trim()?.removeSuffix(":")?.trim().orEmpty()
             val grade = li.selectFirst(".grade")?.text()?.trim().orEmpty()
@@ -214,7 +318,7 @@ object SimeHtmlParser {
         semester: Int
     ): List<SubjectGrades> {
         val table = doc.selectFirst(tableSelector)
-            ?: doc.selectFirst("#sem$semester table.t-Report-report, #report_sem$semester table")
+            ?: doc.selectFirst("#sem$semester table.t-Report-report, #report_sem$semester table, #sem$semester table")
             ?: return emptyList()
         return table.select("tbody tr").mapNotNull { row ->
             val subject = row.selectFirst("td[headers='DISCIPLINA']")?.text()?.trim()
@@ -273,9 +377,9 @@ object SimeHtmlParser {
         }
     }
 
-    private fun parseDailyAbsences(doc: Document): List<DailyAbsence> {
+    private fun parseDailyAbsences(doc: Document, absenteDoc: Document): List<DailyAbsence> {
         val results = mutableListOf<DailyAbsence>()
-        doc.select(".absence-report-container .month-card").forEach { card ->
+        absenteDoc.select(".absence-report-container .month-card").forEach { card ->
             val monthTitle = card.selectFirst(".month-header h2")?.text()?.trim().orEmpty()
             card.select(".absence-field").forEach { field ->
                 val map = mutableMapOf<String, Element>()
@@ -315,20 +419,64 @@ object SimeHtmlParser {
                 }
             }
         }
-        return results
+        if (results.isNotEmpty()) return results
+
+        val absJsonRaw = hiddenValue(doc, "P1_JSON_ABSENCES")
+            .ifBlank { hiddenValue(absenteDoc, "P1_JSON_ABSENCES") }
+            .trim()
+        if (!absJsonRaw.startsWith("[")) return results
+
+        return runCatching {
+            val arr = JSONArray(absJsonRaw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val date = obj.optString("lessonDate").trim()
+                    val absName = obj.optString("absenceName").trim().lowercase()
+                    val isMotivated = absName.contains("motivat") && !absName.contains("nemotivat")
+                    val periodNumber = obj.opt("lessonOrderId")
+                        ?.toString()
+                        ?.takeUnless { it == "null" }
+                        ?.trim()
+                        .orEmpty()
+                    val subject = obj.optString("discipliny").trim()
+                    val cumulative = obj.optInt("cumulativeAbsences", 0)
+                    val monthTitle = obj.optString("monthYear").trim()
+                    if (date.isNotBlank() || subject.isNotBlank()) {
+                        add(
+                            DailyAbsence(
+                                date = date,
+                                dateEpochDay = GradeCalculator.parseDisplayDateToEpochDay(date),
+                                periodNumber = periodNumber,
+                                subject = subject,
+                                isMotivated = isMotivated,
+                                cumulativeCount = cumulative,
+                                monthTitle = monthTitle
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
-    private fun parseSubjectAbsences(doc: Document): List<SubjectAbsenceSummary> {
-        val tabPanel = doc.select("[role='tabpanel']").getOrNull(1)
-            ?: doc.selectFirst("#R988934330764996473")
-            ?: doc
-        val outerTable = tabPanel.selectFirst("table[aria-label='Discipline școlare']")
-            ?: tabPanel.selectFirst("table.t-Report-report, table")
+    private fun parseSubjectAbsences(doc: Document, absenteDoc: Document): List<SubjectAbsenceSummary> {
+        val outerTable = absenteDoc.selectFirst("#report_table_abs-region")
+            ?: doc.selectFirst("#report_table_abs-region")
+            ?: run {
+                val tabPanel = absenteDoc.select("[role='tabpanel']").getOrNull(1)
+                    ?: absenteDoc.selectFirst("#R988934330764996473")
+                    ?: absenteDoc
+                tabPanel.selectFirst("table[aria-label='Discipline școlare']")
+                    ?: tabPanel.selectFirst("table.t-Report-report, table")
+            }
             ?: return emptyList()
 
         val summaries = mutableListOf<SubjectAbsenceSummary>()
 
         val rows = outerTable.select("> tbody > tr")
+            .ifEmpty { outerTable.select("tbody tr") }
+            .ifEmpty { outerTable.select("tr") }
         val seenSubjects = mutableSetOf<String>()
         rows.forEach { tr ->
             val text = tr.text().replace("\\s+".toRegex(), " ").trim()
@@ -439,8 +587,17 @@ object SimeHtmlParser {
         }
     }
 
-    private fun parseTeachers(doc: Document): List<SubjectTeacher> {
-        val table = doc.selectFirst("#R546889360489434893 table") ?: doc.selectFirst("table") ?: return emptyList()
+    private fun parseTeachers(
+        doc: Document,
+        dosarDoc: Document,
+        hasSeparateDosarHtml: Boolean
+    ): List<SubjectTeacher> {
+        val table = dosarDoc.selectFirst("#report_table_R546889360489434893")
+            ?: doc.selectFirst("#report_table_R546889360489434893")
+            ?: dosarDoc.selectFirst("#R546889360489434893 table")
+            ?: doc.selectFirst("#R546889360489434893 table")
+            ?: (if (hasSeparateDosarHtml) dosarDoc.selectFirst("table") else null)
+            ?: return emptyList()
         return table.select("tbody tr").mapNotNull { row ->
             val cells = row.select("td")
             if (cells.size < 2) return@mapNotNull null
@@ -637,6 +794,120 @@ object SimeHtmlParser {
             isTeza = isTeza,
             meetingLink = meetingLink
         )
+    }
+
+    fun extractMainPageApexContext(html: String): MainPageApexContext {
+        val doc = Jsoup.parse(html)
+        val pInstance = hiddenValue(doc, "p_instance").ifBlank { hiddenValue(doc, "pInstance") }
+        val pContext = hiddenValue(doc, "pContext")
+        val pSalt = hiddenValue(doc, "pSalt")
+        val pProtected = hiddenValue(doc, "pPageItemsProtected")
+        val eleveId = hiddenValue(doc, "P1_ELEVE_ID")
+        val eleveChecksum = dataForChecksum(doc, "P1_ELEVE_ID")
+
+        val sem1Ajax = Regex("""report\.init\(\s*["']sem1["']\s*,\s*["']([^"']+)["']""")
+            .find(html)?.groupValues?.get(1)?.let(::unescapeApexJsString).orEmpty()
+        val sem2Ajax = Regex("""report\.init\(\s*["']sem2["']\s*,\s*["']([^"']+)["']""")
+            .find(html)?.groupValues?.get(1)?.let(::unescapeApexJsString).orEmpty()
+        val calAjax = Regex(""""ajaxIdentifier"\s*:\s*"(UkVHSU9OIFRZUEV-fjU0Njg4NjE2[^"]+)"""")
+            .find(html)?.groupValues?.get(1)?.let(::unescapeApexJsString).orEmpty()
+
+        val studyYearStart = hiddenValue(doc, "P1_STUDY_YEAR").toIntOrNull()
+            ?: LocalDate.now().let { if (it.monthValue >= 8) it.year else it.year - 1 }
+
+        return MainPageApexContext(
+            pInstance = pInstance,
+            pContext = pContext,
+            pSalt = pSalt,
+            pProtected = pProtected,
+            eleveId = eleveId,
+            eleveChecksum = eleveChecksum,
+            sem1Ajax = sem1Ajax,
+            sem2Ajax = sem2Ajax,
+            calAjax = calAjax,
+            studyYearStart = studyYearStart
+        )
+    }
+
+    fun extractLoginDialogUrl(publicHtml: String, apexCode: Int): String? {
+        val decoded = unescapeApexJsString(Parser.unescapeEntities(publicHtml, false))
+        return Regex("""(/ords/r/agenda/main/login_desktop\?p101_user_type=$apexCode[^'"]+)""")
+            .find(decoded)
+            ?.groupValues
+            ?.get(1)
+    }
+
+    fun extractLoginDialogForm(dialogHtml: String): LoginDialogForm? {
+        val doc = Jsoup.parse(dialogHtml)
+        val pInstance = hiddenValue(doc, "p_instance").ifBlank { hiddenValue(doc, "pInstance") }
+        val pSubmissionId = hiddenValue(doc, "p_page_submission_id")
+            .ifBlank { hiddenValue(doc, "pPageSubmissionId") }
+        val pContext = hiddenValue(doc, "pContext")
+        val pSalt = hiddenValue(doc, "pSalt")
+        val pProtected = hiddenValue(doc, "pPageItemsProtected")
+        if (pInstance.isBlank() || pSubmissionId.isBlank() || pSalt.isBlank()) return null
+
+        return LoginDialogForm(
+            pInstance = pInstance,
+            pSubmissionId = pSubmissionId,
+            pContext = pContext,
+            pSalt = pSalt,
+            pProtected = pProtected,
+            userTypeValue = hiddenValue(doc, "P101_USER_TYPE"),
+            userTypeChecksum = dataForChecksum(doc, "P101_USER_TYPE"),
+            userTypeNameValue = hiddenValue(doc, "P101_USER_TYPE_NAME"),
+            userTypeNameChecksum = dataForChecksum(doc, "P101_USER_TYPE_NAME")
+        )
+    }
+
+    fun parseLoginAcceptResponse(jsonText: String): LoginAcceptOutcome {
+        val obj = runCatching { JSONObject(jsonText) }.getOrElse {
+            return LoginAcceptOutcome.InvalidResponse("Răspuns invalid JSON")
+        }
+
+        val errObjMsg = obj.optJSONObject("error")?.optString("message").orEmpty()
+        val errArrMsg = obj.optJSONArray("errors")?.optJSONObject(0)?.optString("message").orEmpty()
+        val rawErr = errObjMsg.ifBlank { errArrMsg }
+        if (rawErr.isNotBlank()) {
+            val clean = Jsoup.parse(rawErr).text().trim().ifBlank { "Autentificare eșuată." }
+            return LoginAcceptOutcome.AuthError(clean)
+        }
+
+        val redirectUrl = obj.optString("redirectURL").trim()
+        val b64Match = Regex("""atob\(\s*["']([^"']+)["']\s*\)""").find(redirectUrl)
+        if (b64Match != null) {
+            val decoded = runCatching {
+                String(Base64.getDecoder().decode(b64Match.groupValues[1]), Charsets.UTF_8)
+            }.getOrNull()
+            return if (!decoded.isNullOrBlank()) {
+                LoginAcceptOutcome.Success(decoded)
+            } else {
+                LoginAcceptOutcome.InvalidResponse("Redirect Base64 invalid")
+            }
+        }
+        if (redirectUrl.startsWith("/ords/") || redirectUrl.startsWith("http")) {
+            return LoginAcceptOutcome.Success(redirectUrl)
+        }
+        return LoginAcceptOutcome.AuthError("Nume de utilizator sau parolă incorectă.")
+    }
+
+    fun extractUserEleveId(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return Regex("[?&]user_eleve_id=([A-Za-z0-9]+)", RegexOption.IGNORE_CASE)
+            .find(url)
+            ?.groupValues
+            ?.get(1)
+    }
+
+    private fun unescapeApexJsString(raw: String): String {
+        return raw
+            .replace("\\u002F", "/")
+            .replace("\\u0026", "&")
+            .replace("\\u003D", "=")
+    }
+
+    private fun dataForChecksum(doc: Document, itemName: String): String {
+        return doc.selectFirst("input[data-for='$itemName']")?.attr("value")?.trim().orEmpty()
     }
 
     private fun hiddenValue(doc: Document, id: String): String {
