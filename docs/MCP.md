@@ -98,6 +98,17 @@ Pentru clienți remote care folosesc doar URL + Bearer token, folosește exact:
 
 > **Mod multi-utilizator (fără credențiale pe server):** poți lăsa env vars goale și trimite headerele `X-Sime-Username`, `X-Sime-Password`, opțional `X-Sime-User-Type` (`1`/`2`) și `X-Sime-Student-Id`.
 
+### Gemini Web (`gemini.google.com`) — OAuth 2.1 + PKCE
+
+Endpoint-ul suportă și **OAuth 2.1 stateless + PKCE (S256)** derivat cu HMAC-SHA256 din `MCP_API_KEY` (zero variabile de mediu noi; rotirea `MCP_API_KEY` revocă toate token-urile emise):
+
+- `/.well-known/oauth-protected-resource/api/mcp` (RFC 9728)
+- `/.well-known/oauth-authorization-server` (RFC 8414)
+- `/oauth/register` (RFC 7591 Dynamic Client Registration)
+- `/oauth/authorize` & `/oauth/token` (Authorization Code + PKCE `S256`, `refresh_token`)
+
+În **Gemini Web → Personalizează → Conectori → Creează o aplicație personalizată**, introdu `https://<proiect>.vercel.app/api/mcp`, lasă **Cod de client / Secret** goale (auto-discovery + DCR), apoi introdu `MCP_API_KEY` în ecranul de autorizare.
+
 ---
 
 ## 4. Tool-uri și resurse expuse

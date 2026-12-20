@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { createMcpDispatcher, SUPPORTED_PROTOCOL_VERSIONS, DEFAULT_PROTOCOL_VERSION } = require("../lib/mcp-core");
+const { verifyAccessToken, getRequestOrigin } = require("../lib/mcp-oauth");
 
 const MAX_BODY_BYTES = 1_048_576; // 1 MB
 const defaultDispatcher = createMcpDispatcher();
@@ -49,11 +50,13 @@ function resolveRequestAuth(req, env = process.env) {
 
   if (serverKey) {
     const provided = extractApiToken(req);
-    if (!timingSafeMatch(provided, serverKey)) {
+    const isValidApiKey = timingSafeMatch(provided, serverKey);
+    const isValidOAuthToken = !isValidApiKey && verifyAccessToken(provided, serverKey).valid;
+    if (!isValidApiKey && !isValidOAuthToken) {
       return {
         ok: false,
         status: 401,
-        error: "Unauthorized. Provide a valid Authorization: Bearer <MCP_API_KEY> header."
+        error: "Unauthorized. Provide a valid Authorization: Bearer <token> header."
       };
     }
 
@@ -184,7 +187,11 @@ function createHttpHandler(dispatcher = defaultDispatcher, envOverride = null) {
     const authResult = resolveRequestAuth(req, envOverride || process.env);
     if (!authResult.ok) {
       if (authResult.status === 401) {
-        res.setHeader("WWW-Authenticate", 'Bearer realm="agenda-sime-mcp"');
+        const origin = getRequestOrigin(req);
+        const wwwAuth = origin
+          ? `Bearer realm="agenda-sime-mcp", resource_metadata="${origin}/.well-known/oauth-protected-resource/api/mcp"`
+          : 'Bearer realm="agenda-sime-mcp"';
+        res.setHeader("WWW-Authenticate", wwwAuth);
       }
       return res.status(authResult.status).json({
         jsonrpc: "2.0",
