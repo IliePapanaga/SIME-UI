@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,7 +39,7 @@ import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.EventBusy
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MailOutline
@@ -61,6 +60,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -498,57 +502,49 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
             }
         }
 
-        // Layer 2: Floating Liquid Glass Capsule Bottom Navigation
+        // Layer 2: Floating Liquid Glass Capsule Bottom Navigation (compact icon-only island)
         val capsuleShape = RoundedCornerShape(999.dp)
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
                 .navigationBarsPadding()
-                .widthIn(max = 420.dp)
-                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
                 .then(contentBlurModifier)
                 .liquidGlassControl(shape = capsuleShape)
-                .padding(horizontal = 5.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppTab.entries.forEach { tab ->
-                val selected = selectedTab == tab
+                val isSelected = selectedTab == tab
                 val icon = when (tab) {
-                    AppTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                    AppTab.SCHEDULE -> if (selected) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarToday
-                    AppTab.GRADES -> if (selected) Icons.Filled.School else Icons.Outlined.School
-                    AppTab.ABSENCES -> if (selected) Icons.Filled.EventBusy else Icons.Outlined.EventBusy
-                    AppTab.MESSAGES -> if (selected) Icons.Filled.Mail else Icons.Outlined.MailOutline
+                    AppTab.HOME -> if (isSelected) Icons.Filled.Home else Icons.Outlined.Home
+                    AppTab.SCHEDULE -> if (isSelected) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth
+                    AppTab.GRADES -> if (isSelected) Icons.Filled.School else Icons.Outlined.School
+                    AppTab.ABSENCES -> if (isSelected) Icons.Filled.EventBusy else Icons.Outlined.EventBusy
+                    AppTab.MESSAGES -> if (isSelected) Icons.Filled.Mail else Icons.Outlined.MailOutline
                 }
-                Column(
+                Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .size(width = 52.dp, height = 42.dp)
                         .clip(capsuleShape)
                         .then(
-                            if (selected) Modifier.background(colors.glassActivePill, capsuleShape)
+                            if (isSelected) Modifier.background(colors.glassActivePill, capsuleShape)
                             else Modifier
                         )
-                        .clickable { viewModel.selectTab(tab) }
-                        .padding(vertical = 7.dp, horizontal = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .semantics {
+                            role = Role.Tab
+                            selected = isSelected
+                            contentDescription = tab.label
+                        }
+                        .clickable { viewModel.selectTab(tab) },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) colors.textPrimary else colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = tab.label,
-                        color = if (selected) colors.textPrimary else colors.textSecondary,
-                        fontSize = 10.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        contentDescription = null,
+                        tint = if (isSelected) colors.textPrimary else colors.textSecondary,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
