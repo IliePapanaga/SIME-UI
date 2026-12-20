@@ -145,7 +145,7 @@
     document.documentElement.setAttribute("data-theme", resolved);
     const meta = document.getElementById("metaThemeColor");
     if (meta) {
-      meta.setAttribute("content", resolved === "light" ? "#f2f2f7" : resolved === "dark" ? "#0b0b0d" : "#000000");
+      meta.setAttribute("content", resolved === "light" ? "#f4f4f5" : resolved === "dark" ? "#0d0d0f" : "#000000");
     }
   }
   applyTheme(state.theme);
@@ -703,8 +703,11 @@
   };
 
   const SUBJECT_ACCENTS = [
-    "#0a84ff", "#5e5ce6", "#30d158", "#ff9f0a",
-    "#64d2ff", "#ff375f", "#bf5af2", "#40c8e0"
+    "var(--subj-0)",
+    "var(--subj-1)",
+    "var(--subj-2)",
+    "var(--subj-3)",
+    "var(--subj-4)"
   ];
 
   function getSubjectAccentColor(subject) {
@@ -723,7 +726,7 @@
     const r = (size - stroke) / 2;
     const circ = 2 * Math.PI * r;
     const offset = circ * (1 - p / 100);
-    const color = p >= 90 ? "var(--green)" : p >= 75 ? "var(--accent)" : p >= 60 ? "var(--orange)" : "var(--red)";
+    const color = p >= 85 ? "var(--green)" : p >= 70 ? "var(--text-primary)" : p >= 55 ? "var(--orange)" : "var(--red)";
     return `
       <span class="ring-wrap" style="width:${size}px;height:${size}px;">
         <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
@@ -805,7 +808,7 @@
             <label class="label-caption" for="inpPass" style="padding-left:2px;">Parolă</label>
             <div style="position:relative;">
               <input id="inpPass" class="text-input" type="${state.loginShowPassword ? "text" : "password"}" autocomplete="current-password" placeholder="Introdu parola" value="${esc(state.loginPassword)}" style="padding-right:74px;" />
-              <button type="button" id="togglePass" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);z-index:3;background:none;border:none;color:var(--accent-text);font-size:13px;font-weight:600;cursor:pointer;padding:6px 4px;">
+              <button type="button" id="togglePass" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);z-index:3;background:none;border:none;color:var(--text-secondary);font-size:13px;font-weight:600;cursor:pointer;padding:6px 4px;">
                 ${state.loginShowPassword ? "Ascunde" : "Arată"}
               </button>
             </div>
@@ -946,7 +949,7 @@
           <div class="metric-label">Media</div>
           <div class="metric-body">
             <div style="min-width:0;">
-              <div class="metric-value ${overall != null && overall >= 9 ? "green" : ""}">${esc(overallTxt)}</div>
+              <div class="metric-value">${esc(overallTxt)}</div>
               <div class="metric-sub">Sem. ${state.selectedSemester === 1 ? "I" : "II"}</div>
             </div>
           </div>
@@ -965,7 +968,7 @@
           <div class="metric-label">Absențe</div>
           <div class="metric-body">
             <div style="min-width:0;">
-              <div class="metric-value ${unmotAbs > 0 ? "red" : ""}">${totalAbs}</div>
+              <div class="metric-value">${totalAbs}</div>
               <div class="metric-sub"><span class="metric-sub-long">${unmotAbs} nemot. · ${motAbs} mot.</span><span class="metric-sub-short">${unmotAbs} nemot.</span></div>
             </div>
           </div>
