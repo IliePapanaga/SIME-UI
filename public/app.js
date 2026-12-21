@@ -20,6 +20,14 @@
     "dezvoltare personala",
     "educatie pentru societate"
   ];
+  const ROMAN_GRADE_VALUES = {
+    i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6,
+    vii: 7, viii: 8, ix: 9, x: 10, xi: 11, xii: 12
+  };
+  const SCHOOL_GRADE_RE = /^(?:(?:clasa|cl\.?)\s+)?(?:a\s+)?(1[0-2]|[1-9]|xii|xi|x|ix|viii|vii|vi|iv|v|iii|ii|i)(?:\s*[-–]\s*a(?=$|[\s\-–/.]))?(?:\s*[-–/.\s]?\s*[\p{L}][\p{L}0-9]{0,5})?$/u;
+  const COLLEGE_SCHOOL_RE = /(?:^|[^a-zа-яё])(?:colegiu[a-z]*|centru(?:l)?\s+de\s+excelenta|колледж)/;
+  const LOWER_SCHOOL_RE = /(?:^|[^a-zа-яё])(?:gimnaziu[a-z]*|scoala\s+primara|гимнази|начальная\s+школа)/;
+  const COLLEGE_CLASS_RE = /(?:^|[^a-zа-яё])(?:colegiu[a-z]*|grupa|gr\.?|anul|an\.)(?=\s|\d|$)|^(?:[a-zа-яё]{1,5}\s*(?:[-–]\s*\d{2,4}|\d{3,4})[a-zа-яё]?|\d{3,4}[a-zа-яё]?)$/;
   const RO_MONTHS = {
     ianuarie: 1, februarie: 2, martie: 3, aprilie: 4, mai: 5, iunie: 6,
     iulie: 7, august: 8, septembrie: 9, octombrie: 10, noiembrie: 11, decembrie: 12
@@ -257,6 +265,39 @@
     return DESCRIPTOR_ONLY_KEYWORDS.some((k) => norm.includes(k));
   }
 
+  function parseSchoolGradeLevel(className) {
+    const norm = normalizeSubject(className || "");
+    if (!norm) return null;
+    const match = norm.match(SCHOOL_GRADE_RE);
+    if (!match) return null;
+    const token = match[1];
+    return /^\d+$/.test(token) ? parseInt(token, 10) : (ROMAN_GRADE_VALUES[token] ?? null);
+  }
+
+  function canSimulateTeza(snapshot = state.snapshot) {
+    if (!snapshot) return false;
+    const allSubjects = [...(snapshot.sem1Grades || []), ...(snapshot.sem2Grades || [])];
+    const hasRealTeza = allSubjects.some((sub) => {
+      if (!sub || isDescriptorOnlySubject(sub.subject)) return false;
+      if (sub.teza != null) return true;
+      return Boolean(String(sub.tezaRaw ?? "").replace(/\u00a0/g, " ").trim());
+    });
+    if (hasRealTeza) return true;
+
+    const schoolNorm = normalizeSubject(snapshot.profile?.schoolName || "");
+    if (schoolNorm && COLLEGE_SCHOOL_RE.test(schoolNorm)) return true;
+
+    const gradeLevel = parseSchoolGradeLevel(snapshot.profile?.className);
+    if (gradeLevel != null) return gradeLevel >= 10;
+
+    if (schoolNorm && LOWER_SCHOOL_RE.test(schoolNorm)) return false;
+
+    const classNorm = normalizeSubject(snapshot.profile?.className || "");
+    if (classNorm && COLLEGE_CLASS_RE.test(classNorm)) return true;
+
+    return false;
+  }
+
   function getEvaluationType(subject, allSemesterSubjects) {
     if (isDescriptorOnlySubject(subject.subject)) {
       return "DESCRIPTOR_ONLY";
@@ -393,11 +434,12 @@
 
   function getEnrichedSemesterSubjects(sem) {
     const raw = (sem === 1 ? state.snapshot?.sem1Grades : state.snapshot?.sem2Grades) || [];
+    const allowTezaSim = canSimulateTeza();
     return raw.map((sub) => {
       const simNums = state.simMarks[sub.subject] || [];
       const simQuals = state.simQualifiers[sub.subject] || [];
       const descriptorOnly = isDescriptorOnlySubject(sub.subject);
-      const simTeza = !descriptorOnly && state.simTezas[sub.subject] != null
+      const simTeza = allowTezaSim && !descriptorOnly && state.simTezas[sub.subject] != null
         ? Number(state.simTezas[sub.subject])
         : null;
       const effectiveTeza = simTeza != null ? simTeza : sub.teza;
@@ -431,7 +473,7 @@
   function hasAnySimulated() {
     return Object.values(state.simMarks).some((l) => l.length > 0) ||
       Object.values(state.simQualifiers).some((l) => l.length > 0) ||
-      Object.values(state.simTezas).some((v) => v != null);
+      (canSimulateTeza() && Object.values(state.simTezas).some((v) => v != null));
   }
 
   async function apiCall(payload) {
@@ -1134,6 +1176,7 @@
   }
 
   function renderGrades() {
+    const allowTezaSim = canSimulateTeza();
     const subjects = getEnrichedSemesterSubjects(state.selectedSemester);
     const overall = getLiveOverallAverage(state.selectedSemester);
     const anySim = hasAnySimulated();
@@ -1153,7 +1196,7 @@
       ? `<div class="card card-pad"><span class="secondary" style="font-size:14px;">Nu sunt evaluări pentru Semestrul ${state.selectedSemester}.</span></div>`
       : `<div class="grades-grid">${subjects.map((sub) => {
           const evalType = getEvaluationType(sub, subjects);
-          const activeSimTeza = evalType === "NUMERIC" ? sub.simTeza : null;
+          const activeSimTeza = allowTezaSim && evalType === "NUMERIC" ? sub.simTeza : null;
           const hasSimSub = (state.simMarks[sub.subject]?.length > 0) ||
             (state.simQualifiers[sub.subject]?.length > 0) ||
             activeSimTeza != null;
@@ -1248,6 +1291,17 @@
                   ${hasSimSub ? `<button class="text-action-btn" data-reset-sim="${esc(sub.subject)}">Șterge</button>` : ""}
                 </div>
               `;
+            } else if (!allowTezaSim) {
+              const opts = [10, 9, 8, 7, 6, 5];
+              const markBtns = opts.map((m) =>
+                `<button class="sim-btn" data-add-sim-n="${esc(sub.subject)}|${m}">+${m}</button>`
+              ).join("");
+              simBarHtml = `
+                <div class="sim-bar">
+                  <div class="sim-grid">${markBtns}</div>
+                  ${hasSimSub ? `<button class="text-action-btn" data-reset-sim="${esc(sub.subject)}">Șterge</button>` : ""}
+                </div>
+              `;
             } else {
               const opts = [10, 9, 8, 7, 6, 5];
               const markBtns = opts.map((m) =>
@@ -1315,7 +1369,9 @@
         </div>
         <div class="hero-footer">
           <span class="label-caption">
-            ${state.isSimulatorMode ? "Adaugă note sau o teză pentru a vedea impactul" : "Apasă pe o notă datată pentru a deschide lecția"}
+            ${state.isSimulatorMode
+              ? (allowTezaSim ? "Adaugă note sau o teză pentru a vedea impactul" : "Adaugă note pentru a vedea impactul asupra mediei")
+              : "Apasă pe o notă datată pentru a deschide lecția"}
           </span>
           <div style="display:flex;align-items:center;gap:8px;">
             ${anySim ? `<button class="text-action-btn" data-reset-sim="">Resetează</button>` : ""}
@@ -2172,6 +2228,7 @@
       }
       const simTezaBtn = target.closest("[data-set-sim-t]");
       if (simTezaBtn) {
+        if (!canSimulateTeza()) return;
         const raw = simTezaBtn.getAttribute("data-set-sim-t");
         const sep = raw.lastIndexOf("|");
         const sub = raw.slice(0, sep);

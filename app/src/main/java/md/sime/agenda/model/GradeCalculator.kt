@@ -24,6 +24,84 @@ object GradeCalculator {
         "educatie tehnologica"
     )
 
+    private val romanGradeValues = mapOf(
+        "i" to 1,
+        "ii" to 2,
+        "iii" to 3,
+        "iv" to 4,
+        "v" to 5,
+        "vi" to 6,
+        "vii" to 7,
+        "viii" to 8,
+        "ix" to 9,
+        "x" to 10,
+        "xi" to 11,
+        "xii" to 12
+    )
+
+    private val schoolGradeRegex = Regex(
+        """^(?:(?:clasa|cl\.?)\s+)?(?:a\s+)?(1[0-2]|[1-9]|xii|xi|x|ix|viii|vii|vi|iv|v|iii|ii|i)(?:\s*[-–]\s*a(?=$|[\s\-–/.]))?(?:\s*[-–/.\s]?\s*[\p{L}][\p{L}0-9]{0,5})?$"""
+    )
+
+    private val collegeSchoolRegex = Regex(
+        """(?:^|[^a-zа-яё])(?:colegiu[a-z]*|centru(?:l)?\s+de\s+excelenta|колледж)"""
+    )
+
+    private val lowerSchoolRegex = Regex(
+        """(?:^|[^a-zа-яё])(?:gimnaziu[a-z]*|scoala\s+primara|гимнази|начальная\s+школа)"""
+    )
+
+    private val collegeClassRegex = Regex(
+        """(?:^|[^a-zа-яё])(?:colegiu[a-z]*|grupa|gr\.?|anul|an\.)(?=\s|\d|$)|^(?:[a-zа-яё]{1,5}\s*(?:[-–]\s*\d{2,4}|\d{3,4})[a-zа-яё]?|\d{3,4}[a-zа-яё]?)$"""
+    )
+
+    fun parseSchoolGradeLevel(className: String?): Int? {
+        val norm = normalizeSubject(className.orEmpty())
+        if (norm.isEmpty()) return null
+        val match = schoolGradeRegex.matchEntire(norm) ?: return null
+        val token = match.groupValues[1]
+        return token.toIntOrNull() ?: romanGradeValues[token]
+    }
+
+    /**
+     * Teze semestriale apply only to liceu (grades 10-12 / X-XII) and colegiu / centru de excelență students.
+     * Primary/gimnaziu students (grades 1-9) never have teze, so the UI hides the teza row unless SIME
+     * already reports a real teza grade.
+     */
+    fun supportsTezaSimulation(
+        profile: StudentProfile?,
+        allSubjects: List<SubjectGrades> = emptyList()
+    ): Boolean {
+        val hasRealTeza = allSubjects.any { sub ->
+            !isDescriptorOnlySubject(sub.subject) && (
+                sub.teza != null ||
+                    !sub.tezaRaw?.replace('\u00A0', ' ')?.trim().isNullOrBlank()
+                )
+        }
+        if (hasRealTeza) return true
+
+        val schoolNorm = normalizeSubject(profile?.schoolName.orEmpty())
+        if (schoolNorm.isNotEmpty() && collegeSchoolRegex.containsMatchIn(schoolNorm)) {
+            return true
+        }
+
+        val gradeLevel = parseSchoolGradeLevel(profile?.className)
+        if (gradeLevel != null) {
+            return gradeLevel >= 10
+        }
+
+        if (schoolNorm.isNotEmpty() && lowerSchoolRegex.containsMatchIn(schoolNorm)) {
+            return false
+        }
+
+        val classNorm = normalizeSubject(profile?.className.orEmpty())
+        if (classNorm.isNotEmpty() && collegeClassRegex.containsMatchIn(classNorm)) {
+            return true
+        }
+
+        return false
+    }
+
     fun isDescriptorOnlySubject(subjectName: String): Boolean {
         val norm = normalizeSubject(subjectName)
         return descriptorOnlySubjectKeywords.any { norm.contains(it) }

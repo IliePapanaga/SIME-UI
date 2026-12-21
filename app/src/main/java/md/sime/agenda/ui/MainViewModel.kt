@@ -122,7 +122,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (snap == null) null
         else {
             val subjects = if (sem == 1) snap.sem1Grades else snap.sem2Grades
-            GradeCalculator.calculateOverallAverage(subjects, sim, simTezas)
+            val allowTezaSim = GradeCalculator.supportsTezaSimulation(
+                snap.profile,
+                snap.sem1Grades + snap.sem2Grades
+            )
+            GradeCalculator.calculateOverallAverage(
+                subjects,
+                sim,
+                if (allowTezaSim) simTezas else emptyMap()
+            )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -295,6 +303,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleSimulatedTeza(subject: String, mark: Int) {
+        val snap = snapshot.value
+        if (snap != null && !GradeCalculator.supportsTezaSimulation(snap.profile, snap.sem1Grades + snap.sem2Grades)) {
+            return
+        }
         _simulatedTezas.value = _simulatedTezas.value.toMutableMap().apply {
             if (this[subject] == mark) remove(subject) else this[subject] = mark
         }

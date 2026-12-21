@@ -6,6 +6,7 @@ import md.sime.agenda.model.DailyAbsence
 import md.sime.agenda.model.DatedGrade
 import md.sime.agenda.model.GradeCalculator
 import md.sime.agenda.model.LessonEvent
+import md.sime.agenda.model.StudentProfile
 import md.sime.agenda.model.SubjectEvaluationType
 import md.sime.agenda.model.SubjectGrades
 import org.junit.Assert.assertEquals
@@ -371,5 +372,74 @@ class GradeCalculatorTest {
             liveAverage = null
         )
         assertEquals(9.0, GradeCalculator.applySimulatedMarks(emptyMath, emptyList(), simulatedTeza = 9).liveAverage!!, 0.0001)
+    }
+
+    @Test
+    fun supportsTezaSimulation_onlyForLiceuColegiuOrExistingTeza() {
+        val liceuSchool = "Instituția Publică Liceul Teoretic „Spiru Haret”"
+        val gimnaziuSchool = "Instituția Publică Gimnaziul nr. 5"
+        val colegiuSchool = "Instituția Publică Colegiul Politehnic din Chișinău"
+        val ceitiSchool = "Instituția Publică Centrul de Excelență în Informatică și Tehnologii Informaționale"
+
+        // Liceu (grades 10-12 / X-XII) -> true
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "10A", schoolName = liceuSchool)))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "11C", schoolName = liceuSchool)))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "12 Real", schoolName = liceuSchool)))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "Clasa a XI-a B", schoolName = liceuSchool)))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "X-a", schoolName = liceuSchool)))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "XII", schoolName = liceuSchool)))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "11А", schoolName = liceuSchool)))
+
+        // Gimnaziu and primar (grades 1-9 / I-IX) -> false (even inside a Liceul Teoretic)
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "9A", schoolName = liceuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "8B", schoolName = liceuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "7C", schoolName = liceuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "5A", schoolName = gimnaziuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "4B", schoolName = liceuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "1A", schoolName = liceuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "IX-B", schoolName = gimnaziuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "a VII-a A", schoolName = liceuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "7Б", schoolName = liceuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "", schoolName = gimnaziuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "", schoolName = liceuSchool)))
+        assertFalse(GradeCalculator.supportsTezaSimulation(null))
+
+        // Colegiu / Centru de Excelență -> true (including year 1-4 codes like 1A or group codes like P-231)
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "P-231", schoolName = colegiuSchool)))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "1A", schoolName = colegiuSchool)))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "IS-21", schoolName = ceitiSchool)))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "P-231", schoolName = "IP CEITI")))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "P231", schoolName = "")))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "211", schoolName = "")))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "gr. 24", schoolName = "")))
+        assertTrue(GradeCalculator.supportsTezaSimulation(StudentProfile(className = "Anul II", schoolName = "")))
+
+        // Ground-truth override: existing real teza enables simulation regardless of class string
+        val realTezaSub = SubjectGrades(
+            semester = 1,
+            subject = "Matematică",
+            rawEntries = listOf("9"),
+            datedGrades = listOf(DatedGrade("m1", 9, "9")),
+            numericGrades = listOf(9),
+            qualifiers = emptyList(),
+            teza = 8,
+            tezaRaw = "8",
+            officialAverage = null,
+            liveAverage = 8.5
+        )
+        assertTrue(
+            GradeCalculator.supportsTezaSimulation(
+                StudentProfile(className = "9A", schoolName = gimnaziuSchool),
+                listOf(realTezaSub)
+            )
+        )
+        // Descriptor-only subject with stray teza text should not trigger override
+        val descSub = realTezaSub.copy(subject = "Educație pentru societate", teza = null, tezaRaw = "A")
+        assertFalse(
+            GradeCalculator.supportsTezaSimulation(
+                StudentProfile(className = "7A", schoolName = gimnaziuSchool),
+                listOf(descSub)
+            )
+        )
     }
 }
