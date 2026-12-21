@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -43,6 +44,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.sime.agenda.model.DatedGrade
@@ -64,12 +67,15 @@ fun GradesScreen(
     selectedSemester: Int,
     simulatedMarks: Map<String, List<Int>>,
     simulatedQualifiers: Map<String, List<String>> = emptyMap(),
+    simulatedTezas: Map<String, Int> = emptyMap(),
     liveOverallAverage: Double?,
     onSelectSemester: (Int) -> Unit,
     onAddSimulatedMark: (subject: String, mark: Int) -> Unit,
     onRemoveLastSimulatedMark: (subject: String) -> Unit,
     onAddSimulatedQualifier: (subject: String, qualifier: String) -> Unit = { _, _ -> },
     onRemoveLastSimulatedQualifier: (subject: String) -> Unit = {},
+    onToggleSimulatedTeza: (subject: String, mark: Int) -> Unit = { _, _ -> },
+    onClearSimulatedTeza: (subject: String) -> Unit = {},
     onResetSimulatedMarks: (subject: String?) -> Unit,
     onJumpToScheduleDate: (dateIso: String, subject: String) -> Unit
 ) {
@@ -93,11 +99,13 @@ fun GradesScreen(
         GradeCalculator.applySimulatedMarks(
             subject = sub,
             simulatedMarks = simulatedMarks[sub.subject].orEmpty(),
-            simulatedQualifiers = simulatedQualifiers[sub.subject].orEmpty()
+            simulatedQualifiers = simulatedQualifiers[sub.subject].orEmpty(),
+            simulatedTeza = simulatedTezas[sub.subject]
         )
     }
     val hasAnySimulated = simulatedMarks.values.any { it.isNotEmpty() } ||
-        simulatedQualifiers.values.any { it.isNotEmpty() }
+        simulatedQualifiers.values.any { it.isNotEmpty() } ||
+        simulatedTezas.isNotEmpty()
 
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -144,11 +152,16 @@ fun GradesScreen(
                             val gradedCount = subjects.count { it.liveAverage != null }
                             val totalGrades = subjects.sumOf {
                                 if (GradeCalculator.isDescriptorOnlySubject(it.subject)) 0
-                                else it.numericGrades.size + if (it.teza != null) 1 else 0
+                                else {
+                                    val effTeza = simulatedTezas[it.subject] ?: it.teza
+                                    it.numericGrades.size + if (effTeza != null) 1 else 0
+                                }
                             }
                             val tezaCount = subjects.count {
                                 !GradeCalculator.isDescriptorOnlySubject(it.subject) &&
-                                    (it.teza != null || !it.tezaRaw?.replace('\u00A0', ' ')?.trim().isNullOrBlank())
+                                    (simulatedTezas[it.subject] != null ||
+                                        it.teza != null ||
+                                        !it.tezaRaw?.replace('\u00A0', ' ')?.trim().isNullOrBlank())
                             }
                             val tezaPart = when {
                                 tezaCount == 1 -> " · 1 teză"
@@ -188,7 +201,7 @@ fun GradesScreen(
                     ) {
                         Text(
                             text = if (isSimulatorMode) {
-                                "Adaugă note pentru a vedea impactul asupra mediei"
+                                "Adaugă note sau o teză pentru a vedea impactul"
                             } else {
                                 "Apasă pe o notă datată pentru a deschide lecția"
                             },
@@ -236,16 +249,21 @@ fun GradesScreen(
             }
         } else {
             items(subjects, key = { "${it.semester}_${it.subject}" }) { subject ->
+                val simTeza = simulatedTezas[subject.subject]
                 val hasSimSubject = simulatedMarks[subject.subject].orEmpty().isNotEmpty() ||
-                    simulatedQualifiers[subject.subject].orEmpty().isNotEmpty()
+                    simulatedQualifiers[subject.subject].orEmpty().isNotEmpty() ||
+                    simTeza != null
                 val evalType = GradeCalculator.getEvaluationType(subject, subjects)
                 SubjectGradesCard(
                     subject = subject,
                     evaluationType = evalType,
                     isSimExpanded = isSimulatorMode,
                     hasSimulated = hasSimSubject,
+                    simulatedTeza = simTeza,
                     onAddSimulatedMark = { mark -> onAddSimulatedMark(subject.subject, mark) },
                     onAddSimulatedQualifier = { qual -> onAddSimulatedQualifier(subject.subject, qual) },
+                    onToggleSimulatedTeza = { mark -> onToggleSimulatedTeza(subject.subject, mark) },
+                    onClearSimulatedTeza = { onClearSimulatedTeza(subject.subject) },
                     onResetSubject = { onResetSimulatedMarks(subject.subject) },
                     onGradeClick = { dg ->
                         if (dg.isSimulated) {
@@ -271,8 +289,11 @@ private fun SubjectGradesCard(
     evaluationType: SubjectEvaluationType,
     isSimExpanded: Boolean,
     hasSimulated: Boolean,
+    simulatedTeza: Int?,
     onAddSimulatedMark: (Int) -> Unit,
     onAddSimulatedQualifier: (String) -> Unit,
+    onToggleSimulatedTeza: (Int) -> Unit,
+    onClearSimulatedTeza: () -> Unit,
     onResetSubject: () -> Unit,
     onGradeClick: (DatedGrade) -> Unit
 ) {
@@ -360,8 +381,10 @@ private fun SubjectGradesCard(
         val realGrades = subject.datedGrades.filterNot { it.isSimulated }
         val simGrades = subject.datedGrades.filter { it.isSimulated }
 
-        // Borderless Tinted Grade Keycaps (real grades, preserved Teză keycap, then dashed simulated keycaps)
-        if (subject.datedGrades.isNotEmpty() || tezaDisplay != null) {
+        val activeSimTeza = if (evaluationType == SubjectEvaluationType.NUMERIC) simulatedTeza else null
+
+        // Borderless Tinted Grade Keycaps (real grades, preserved Teză keycap, simulated Teză, then dashed simulated keycaps)
+        if (subject.datedGrades.isNotEmpty() || tezaDisplay != null || activeSimTeza != null) {
             Spacer(modifier = Modifier.height(12.dp))
             HairlineDivider()
             Spacer(modifier = Modifier.height(12.dp))
@@ -451,6 +474,7 @@ private fun SubjectGradesCard(
                 realGrades.forEach { renderGradeKeycap(it) }
 
                 if (tezaDisplay != null) {
+                    val isTezaOverridden = activeSimTeza != null
                     val tezaNum = subject.teza?.toDouble() ?: tezaDisplay.replace(',', '.').toDoubleOrNull()
                     val (tezaBg, tezaValueColor) = when {
                         evaluationType == SubjectEvaluationType.DESCRIPTOR_ONLY ->
@@ -470,7 +494,9 @@ private fun SubjectGradesCard(
                         shape = tezaShape,
                         color = tezaBg,
                         border = BorderStroke(1.5.dp, tezaValueColor),
-                        modifier = Modifier.defaultMinSize(minWidth = 58.dp)
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 58.dp)
+                            .alpha(if (isTezaOverridden) 0.42f else 1f)
                     ) {
                         Column(
                             modifier = Modifier
@@ -492,6 +518,7 @@ private fun SubjectGradesCard(
                                     fontSize = if (tezaDisplay.length > 3) 13.sp else 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = (-0.3).sp,
+                                    textDecoration = if (isTezaOverridden) TextDecoration.LineThrough else TextDecoration.None,
                                     fontFeatureSettings = "tnum"
                                 )
                             )
@@ -504,6 +531,58 @@ private fun SubjectGradesCard(
                                 letterSpacing = 0.7.sp
                             )
                         }
+                    }
+                }
+
+                if (activeSimTeza != null) {
+                    val simTezaShape = RoundedCornerShape(12.dp)
+                    val simTezaColor = colors.badgeQualText
+                    Column(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 64.dp)
+                            .clip(simTezaShape)
+                            .drawBehind {
+                                val strokeWidth = 1.5.dp.toPx()
+                                val inset = strokeWidth / 2f
+                                val cornerPx = 12.dp.toPx()
+                                drawRoundRect(
+                                    color = simTezaColor,
+                                    topLeft = Offset(inset, inset),
+                                    size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                    style = Stroke(
+                                        width = strokeWidth,
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)
+                                    )
+                                )
+                                drawRect(
+                                    color = simTezaColor,
+                                    topLeft = Offset(cornerPx * 0.45f, 0f),
+                                    size = Size(size.width - cornerPx * 0.9f, 2.5.dp.toPx())
+                                )
+                            }
+                            .clickable(onClick = onClearSimulatedTeza)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = activeSimTeza.toString(),
+                            style = TextStyle(
+                                color = simTezaColor,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.3).sp,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "TEZĂ SIM.",
+                            color = simTezaColor.copy(alpha = 0.9f),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.4.sp
+                        )
                     }
                 }
 
@@ -539,19 +618,19 @@ private fun SubjectGradesCard(
             )
         }
 
-        // Live Simulator Row (hidden for descriptor-only subjects)
+        // Live Simulator Panel (hidden for descriptor-only subjects)
         if (isSimExpanded && evaluationType != SubjectEvaluationType.DESCRIPTOR_ONLY) {
             Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(colors.surfaceSecondary, RoundedCornerShape(13.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (evaluationType == SubjectEvaluationType.QUALIFIER) {
+            if (evaluationType == SubjectEvaluationType.QUALIFIER) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(colors.surfaceSecondary, RoundedCornerShape(13.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     FlowRow(
                         modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -576,44 +655,157 @@ private fun SubjectGradesCard(
                             }
                         }
                     }
-                } else {
-                    FlowRow(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    if (hasSimulated) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Șterge",
+                            color = colors.badgeLowText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onResetSubject)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            } else {
+                val simOptions = listOf(10, 9, 8, 7, 6, 5)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(colors.surfaceSecondary, RoundedCornerShape(13.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Row 1: Regular marks (+10..+5)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(10, 9, 8, 7, 6, 5).forEach { mark ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = colors.surface,
-                                shadowElevation = if (colors.isDark) 0.dp else 1.dp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onAddSimulatedMark(mark) }
-                            ) {
-                                Text(
-                                    text = "+$mark",
-                                    color = colors.textPrimary,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
+                        Text(
+                            text = "Notă",
+                            color = colors.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.width(34.dp)
+                        )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            simOptions.forEach { mark ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = colors.surface,
+                                    shadowElevation = if (colors.isDark) 0.dp else 1.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onAddSimulatedMark(mark) }
+                                ) {
+                                    Text(
+                                        text = "+$mark",
+                                        color = colors.textPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(vertical = 6.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                if (hasSimulated) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Șterge",
-                        color = colors.badgeLowText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onResetSubject)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+
+                    HairlineDivider()
+
+                    // Row 2: Teză grade (single-slot toggle, 50% weight)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.width(34.dp)) {
+                            Text(
+                                text = "Teză",
+                                color = if (activeSimTeza != null) colors.badgeQualText else colors.textSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (activeSimTeza != null) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                            Text(
+                                text = "50%",
+                                color = colors.textMuted,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            simOptions.forEach { mark ->
+                                val isActiveTeza = activeSimTeza == mark
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isActiveTeza) colors.badgeQualBg else colors.surface,
+                                    border = if (isActiveTeza) BorderStroke(1.dp, colors.orange.copy(alpha = 0.6f)) else null,
+                                    shadowElevation = if (colors.isDark || isActiveTeza) 0.dp else 1.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onToggleSimulatedTeza(mark) }
+                                ) {
+                                    Text(
+                                        text = mark.toString(),
+                                        color = if (isActiveTeza) colors.badgeQualText else colors.textPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isActiveTeza) FontWeight.Bold else FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (hasSimulated) {
+                        HairlineDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val hintText = when {
+                                activeSimTeza != null && tezaDisplay != null ->
+                                    "Teza reală ($tezaDisplay) e înlocuită temporar"
+                                activeSimTeza != null ->
+                                    "Teza contează 50% din medie"
+                                else ->
+                                    "Apasă pe o notă simulată pentru a o șterge"
+                            }
+                            Text(
+                                text = hintText,
+                                color = colors.textMuted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Șterge",
+                                color = colors.badgeLowText,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onResetSubject)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

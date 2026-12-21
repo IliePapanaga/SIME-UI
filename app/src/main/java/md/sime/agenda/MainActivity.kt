@@ -206,6 +206,7 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
     val selectedSemester by viewModel.selectedSemester.collectAsStateWithLifecycle()
     val simulatedMarks by viewModel.simulatedMarks.collectAsStateWithLifecycle()
     val simulatedQualifiers by viewModel.simulatedQualifiers.collectAsStateWithLifecycle()
+    val simulatedTezas by viewModel.simulatedTezas.collectAsStateWithLifecycle()
     val liveOverallAverage by viewModel.liveOverallAverage.collectAsStateWithLifecycle()
     val absenceSortMode by viewModel.absenceSortMode.collectAsStateWithLifecycle()
     val absenceFilterMode by viewModel.absenceFilterMode.collectAsStateWithLifecycle()
@@ -465,12 +466,15 @@ private fun SimeAppRoot(viewModel: MainViewModel) {
                         selectedSemester = selectedSemester,
                         simulatedMarks = simulatedMarks,
                         simulatedQualifiers = simulatedQualifiers,
+                        simulatedTezas = simulatedTezas,
                         liveOverallAverage = liveOverallAverage,
                         onSelectSemester = viewModel::selectSemester,
                         onAddSimulatedMark = viewModel::addSimulatedMark,
                         onRemoveLastSimulatedMark = viewModel::removeLastSimulatedMark,
                         onAddSimulatedQualifier = viewModel::addSimulatedQualifier,
                         onRemoveLastSimulatedQualifier = viewModel::removeLastSimulatedQualifier,
+                        onToggleSimulatedTeza = viewModel::toggleSimulatedTeza,
+                        onClearSimulatedTeza = viewModel::clearSimulatedTeza,
                         onResetSimulatedMarks = viewModel::resetSimulatedMarks,
                         onJumpToScheduleDate = { dateIso, subj ->
                             viewModel.jumpToScheduleDate(dateIso, subj, openDetailAutomatically = true)

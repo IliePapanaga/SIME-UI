@@ -1837,6 +1837,29 @@ button:focus-visible {
   opacity: 0.95;
 }
 
+.mark-keycap.teza-keycap.overridden {
+  opacity: 0.42;
+}
+
+.mark-keycap.teza-keycap.overridden .mark-val {
+  text-decoration: line-through;
+}
+
+.mark-keycap.teza-keycap.simulated {
+  min-width: 64px;
+  padding: 8px 11px;
+  background: transparent;
+  border: 1.5px dashed var(--badge-qual-text);
+  border-top: 2.5px solid var(--badge-qual-text);
+  box-shadow: none;
+  color: var(--badge-qual-text);
+}
+
+.mark-keycap.teza-keycap.simulated .teza-label {
+  font-size: 9px;
+  letter-spacing: 0.25px;
+}
+
 /* Simulator Controls */
 .sim-bar {
   display: flex;
@@ -1850,6 +1873,58 @@ button:focus-visible {
   background: var(--surface-secondary);
 }
 
+.sim-bar-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  background: var(--surface-secondary);
+}
+
+.sim-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sim-row-label {
+  width: 34px;
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 1.15;
+}
+
+.sim-row-label.is-active {
+  color: var(--badge-qual-text);
+  font-weight: 600;
+}
+
+.sim-row-sub {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.sim-grid {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sim-bar-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .sim-btn {
   padding: 5px 10px;
   border-radius: 8px;
@@ -1860,11 +1935,29 @@ button:focus-visible {
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 0.13s ease, background-color 0.13s ease;
+  transition: transform 0.13s ease, background-color 0.13s ease, color 0.13s ease, box-shadow 0.13s ease;
+}
+
+.sim-grid .sim-btn {
+  padding: 6px 4px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.sim-btn.active {
+  background: var(--badge-qual-bg);
+  color: var(--badge-qual-text);
+  box-shadow: inset 0 0 0 1px var(--card-border-sim);
+  font-weight: 700;
 }
 
 .sim-btn:hover {
   background: var(--surface-elevated);
+}
+
+.sim-btn.active:hover {
+  background: var(--badge-qual-bg);
+  filter: brightness(1.06);
 }
 
 .sim-btn:active {

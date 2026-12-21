@@ -289,4 +289,87 @@ class GradeCalculatorTest {
         assertEquals("06.11.2026", enriched.datedGrades[0].dateDisplay)
         assertEquals("url_bio", enriched.datedGrades[0].detailUrl)
     }
+
+    @Test
+    fun simulatedTeza_calculatesWithoutAndWithExistingTeza() {
+        val romana = SubjectGrades(
+            semester = 1,
+            subject = "Limba și literatura română",
+            rawEntries = listOf("9", "10", "10"),
+            datedGrades = listOf(
+                DatedGrade("r1", 9, "9"),
+                DatedGrade("r2", 10, "10"),
+                DatedGrade("r3", 10, "10")
+            ),
+            numericGrades = listOf(9, 10, 10),
+            qualifiers = emptyList(),
+            teza = null,
+            tezaRaw = null,
+            officialAverage = null,
+            liveAverage = 9.66
+        )
+        val math = SubjectGrades(
+            semester = 1,
+            subject = "Matematică",
+            rawEntries = listOf("9", "10"),
+            datedGrades = listOf(DatedGrade("m1", 9, "9"), DatedGrade("m2", 10, "10")),
+            numericGrades = listOf(9, 10),
+            qualifiers = emptyList(),
+            teza = 8,
+            tezaRaw = "8",
+            officialAverage = null,
+            liveAverage = 8.75
+        )
+        val edSoc = SubjectGrades(
+            semester = 1,
+            subject = "Educație pentru societate",
+            rawEntries = emptyList(),
+            datedGrades = emptyList(),
+            numericGrades = emptyList(),
+            qualifiers = emptyList(),
+            teza = null,
+            tezaRaw = null,
+            officialAverage = null,
+            liveAverage = null
+        )
+
+        // Subject without teza: mean(9,10,10)=9.6666..., with simTeza=8 => (9.6666... + 8)/2 = 8.8333... -> 8.83
+        val romanaSim = GradeCalculator.applySimulatedMarks(romana, emptyList(), simulatedTeza = 8)
+        assertNull(romanaSim.teza) // real teza preserved
+        assertEquals(8.83, romanaSim.liveAverage!!, 0.0001)
+
+        // Subject with existing teza=8 overridden by simTeza=10: (9.5 + 10)/2 = 9.75
+        val mathSim = GradeCalculator.applySimulatedMarks(math, emptyList(), simulatedTeza = 10)
+        assertEquals(8, mathSim.teza) // real teza preserved
+        assertEquals("8", mathSim.tezaRaw)
+        assertEquals(9.75, mathSim.liveAverage!!, 0.0001)
+
+        // Combined simulated mark + simulated teza on romana: mean(9,10,10,10)=9.75, simTeza=9 => 9.375 -> 9.37
+        val romanaBoth = GradeCalculator.applySimulatedMarks(romana, listOf(10), simulatedTeza = 9)
+        assertEquals(9.37, romanaBoth.liveAverage!!, 0.0001)
+
+        // Overall average with simulated teze (descriptor-only ignores simulated teza)
+        // romana: 8.83, math: 9.75 => (8.83 + 9.75) / 2 = 9.29
+        val overall = GradeCalculator.calculateOverallAverage(
+            subjects = listOf(romana, math, edSoc),
+            simulatedBySubject = emptyMap(),
+            simulatedTezaBySubject = mapOf(
+                "Limba și literatura română" to 8,
+                "Matematică" to 10,
+                "Educație pentru societate" to 10
+            )
+        )
+        assertEquals(9.29, overall!!, 0.0001)
+
+        // Numeric subject with no grades yet: liveAverage equals simulated teza
+        val emptyMath = math.copy(
+            rawEntries = emptyList(),
+            datedGrades = emptyList(),
+            numericGrades = emptyList(),
+            teza = null,
+            tezaRaw = null,
+            liveAverage = null
+        )
+        assertEquals(9.0, GradeCalculator.applySimulatedMarks(emptyMath, emptyList(), simulatedTeza = 9).liveAverage!!, 0.0001)
+    }
 }

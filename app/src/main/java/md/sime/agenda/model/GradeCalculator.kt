@@ -198,32 +198,38 @@ object GradeCalculator {
 
     /**
      * Computes live overall GPA across all subjects with a numeric average,
-     * merging any user-simulated grades per subject (truncated to 2 decimals).
+     * merging any user-simulated grades and simulated teze per subject (truncated to 2 decimals).
      */
     fun calculateOverallAverage(
         subjects: List<SubjectGrades>,
-        simulatedBySubject: Map<String, List<Int>> = emptyMap()
+        simulatedBySubject: Map<String, List<Int>> = emptyMap(),
+        simulatedTezaBySubject: Map<String, Int> = emptyMap()
     ): Double? {
         val averages = subjects.mapNotNull { subject ->
             if (isDescriptorOnlySubject(subject.subject)) return@mapNotNull null
             val extra = simulatedBySubject[subject.subject].orEmpty()
-            calculateSubjectAverage(subject.numericGrades + extra, subject.teza)
+            val effectiveTeza = simulatedTezaBySubject[subject.subject] ?: subject.teza
+            calculateSubjectAverage(subject.numericGrades + extra, effectiveTeza)
         }
         return if (averages.isEmpty()) null else truncateTo2(averages.average())
     }
 
     /**
-     * Produces a live view of SubjectGrades incorporating simulated marks and qualifiers.
+     * Produces a live view of SubjectGrades incorporating simulated marks, qualifiers, and optional simulated teza.
+     * The real [SubjectGrades.teza] and [SubjectGrades.tezaRaw] fields are preserved untouched so the UI can show
+     * when a real teza is temporarily overridden.
      */
     fun applySimulatedMarks(
         subject: SubjectGrades,
         simulatedMarks: List<Int>,
-        simulatedQualifiers: List<String> = emptyList()
+        simulatedQualifiers: List<String> = emptyList(),
+        simulatedTeza: Int? = null
     ): SubjectGrades {
         if (isDescriptorOnlySubject(subject.subject)) {
             return subject.copy(liveAverage = null)
         }
-        if (simulatedMarks.isEmpty() && simulatedQualifiers.isEmpty()) {
+        val effectiveTeza = simulatedTeza ?: subject.teza
+        if (simulatedMarks.isEmpty() && simulatedQualifiers.isEmpty() && simulatedTeza == null) {
             val live = calculateSubjectAverage(subject.numericGrades, subject.teza)
             return subject.copy(liveAverage = live)
         }
@@ -253,7 +259,7 @@ object GradeCalculator {
             datedGrades = subject.datedGrades + extraNumeric + extraQualifiers,
             numericGrades = combinedNums,
             qualifiers = combinedQuals,
-            liveAverage = calculateSubjectAverage(combinedNums, subject.teza)
+            liveAverage = calculateSubjectAverage(combinedNums, effectiveTeza)
         )
     }
 

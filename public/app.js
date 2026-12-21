@@ -102,6 +102,7 @@
     isSimulatorMode: false,
     simMarks: {},
     simQualifiers: {},
+    simTezas: {},
     absViewBySubject: false,
     absFilter: "all", // all | unmotivated | motivated
     absSort: "newest", // newest | oldest | most
@@ -395,6 +396,11 @@
     return raw.map((sub) => {
       const simNums = state.simMarks[sub.subject] || [];
       const simQuals = state.simQualifiers[sub.subject] || [];
+      const descriptorOnly = isDescriptorOnlySubject(sub.subject);
+      const simTeza = !descriptorOnly && state.simTezas[sub.subject] != null
+        ? Number(state.simTezas[sub.subject])
+        : null;
+      const effectiveTeza = simTeza != null ? simTeza : sub.teza;
       const extraNums = simNums.map((v, i) => ({
         id: `sim_${i}`, numericValue: v, rawText: String(v), dateDisplay: "Sim.", isSimulated: true
       }));
@@ -403,13 +409,14 @@
       }));
       const combinedNums = [...(sub.numericGrades || []), ...simNums];
       const combinedQuals = [...(sub.qualifiers || []), ...simQuals];
-      const descriptorOnly = isDescriptorOnlySubject(sub.subject);
       return {
         ...sub,
         datedGrades: [...(sub.datedGrades || []), ...extraNums, ...extraQuals],
         numericGrades: combinedNums,
         qualifiers: combinedQuals,
-        liveAverage: descriptorOnly ? null : calculateSubjectAvg(combinedNums, sub.teza)
+        simTeza,
+        effectiveTeza,
+        liveAverage: descriptorOnly ? null : calculateSubjectAvg(combinedNums, effectiveTeza)
       };
     });
   }
@@ -423,7 +430,8 @@
 
   function hasAnySimulated() {
     return Object.values(state.simMarks).some((l) => l.length > 0) ||
-      Object.values(state.simQualifiers).some((l) => l.length > 0);
+      Object.values(state.simQualifiers).some((l) => l.length > 0) ||
+      Object.values(state.simTezas).some((v) => v != null);
   }
 
   async function apiCall(payload) {
@@ -461,6 +469,7 @@
     if (resetSims) {
       state.simMarks = {};
       state.simQualifiers = {};
+      state.simTezas = {};
     }
     saveJson(STORAGE_SNAPSHOT, data.snapshot);
     saveJson(STORAGE_TOKEN, data.sessionToken);
@@ -1131,11 +1140,11 @@
     const getTezaDisplay = (sub) =>
       String(sub.tezaRaw ?? (sub.teza != null ? sub.teza : "")).replace(/\u00a0/g, " ").trim();
     const totalMarks = subjects.reduce(
-      (a, b) => a + (isDescriptorOnlySubject(b.subject) ? 0 : ((b.numericGrades?.length || 0) + (b.teza != null ? 1 : 0))),
+      (a, b) => a + (isDescriptorOnlySubject(b.subject) ? 0 : ((b.numericGrades?.length || 0) + (b.effectiveTeza != null ? 1 : 0))),
       0
     );
     const tezaCount = subjects.filter(
-      (s) => !isDescriptorOnlySubject(s.subject) && (s.teza != null || Boolean(getTezaDisplay(s)))
+      (s) => !isDescriptorOnlySubject(s.subject) && (s.effectiveTeza != null || Boolean(getTezaDisplay(s)))
     ).length;
     const tezaSummary = tezaCount > 0 ? ` · ${tezaCount === 1 ? "1 teză" : `${tezaCount} teze`}` : "";
     const gradedCount = subjects.filter((s) => s.liveAverage != null).length;
@@ -1144,7 +1153,10 @@
       ? `<div class="card card-pad"><span class="secondary" style="font-size:14px;">Nu sunt evaluări pentru Semestrul ${state.selectedSemester}.</span></div>`
       : `<div class="grades-grid">${subjects.map((sub) => {
           const evalType = getEvaluationType(sub, subjects);
-          const hasSimSub = (state.simMarks[sub.subject]?.length > 0) || (state.simQualifiers[sub.subject]?.length > 0);
+          const activeSimTeza = evalType === "NUMERIC" ? sub.simTeza : null;
+          const hasSimSub = (state.simMarks[sub.subject]?.length > 0) ||
+            (state.simQualifiers[sub.subject]?.length > 0) ||
+            activeSimTeza != null;
           const qualSummary = evalType === "QUALIFIER" ? calculateQualifierSummary(sub.qualifiers, sub.officialAverage) : null;
           const tezaDisplay = getTezaDisplay(sub);
 
@@ -1190,18 +1202,31 @@
             const tezaTierCls = evalType === "DESCRIPTOR_ONLY"
               ? "tier-desc"
               : (tezaNum != null && !Number.isNaN(tezaNum) ? `tier-${getNumericTier(tezaNum)}` : "tier-qual");
+            const overriddenCls = activeSimTeza != null ? " overridden" : "";
+            const titleTxt = activeSimTeza != null
+              ? "Notă teză reală (înlocuită temporar de simulare)"
+              : "Notă teză semestrială (50% din medie)";
             tezaKeycapHtml = `
-              <div class="mark-keycap teza-keycap ${tezaTierCls}" title="Notă teză semestrială (50% din medie)">
+              <div class="mark-keycap teza-keycap ${tezaTierCls}${overriddenCls}" title="${titleTxt}">
                 <span class="mark-val" style="${tezaDisplay.length > 3 ? "font-size:13px;" : ""}">${esc(tezaDisplay)}</span>
                 <span class="teza-label">Teză</span>
               </div>
             `;
           }
+          let simTezaKeycapHtml = "";
+          if (activeSimTeza != null) {
+            simTezaKeycapHtml = `
+              <div class="mark-keycap teza-keycap simulated clickable" data-pop-sim="${esc(sub.subject)}|t" title="Apasă pentru a elimina teza simulată">
+                <span class="mark-val">${esc(activeSimTeza)}</span>
+                <span class="teza-label">Teză sim.</span>
+              </div>
+            `;
+          }
 
-          const hasGradesOrTeza = realGrades.length > 0 || simGrades.length > 0 || Boolean(tezaDisplay);
+          const hasGradesOrTeza = realGrades.length > 0 || simGrades.length > 0 || Boolean(tezaDisplay) || activeSimTeza != null;
           let bodyHtml = "";
           if (hasGradesOrTeza) {
-            bodyHtml = `<div class="hairline" style="margin:12px 0;"></div><div class="chips-flow">${realGrades.map(renderGradeKeycap).join("")}${tezaKeycapHtml}${simGrades.map(renderGradeKeycap).join("")}</div>`;
+            bodyHtml = `<div class="hairline" style="margin:12px 0;"></div><div class="chips-flow">${realGrades.map(renderGradeKeycap).join("")}${tezaKeycapHtml}${simTezaKeycapHtml}${simGrades.map(renderGradeKeycap).join("")}</div>`;
           } else if (evalType === "DESCRIPTOR_ONLY") {
             bodyHtml = `<div class="descriptor-banner">Evaluare prin descriptori</div>`;
           } else {
@@ -1213,19 +1238,50 @@
 
           let simBarHtml = "";
           if (state.isSimulatorMode && evalType !== "DESCRIPTOR_ONLY") {
-            const buttons = evalType === "QUALIFIER"
-              ? ["Foarte bine", "Bine", "Suficient"].map((q) =>
-                  `<button class="sim-btn" data-add-sim-q="${esc(sub.subject)}|${esc(q)}">+${q}</button>`
-                ).join("")
-              : [10, 9, 8, 7, 6, 5].map((m) =>
-                  `<button class="sim-btn" data-add-sim-n="${esc(sub.subject)}|${m}">+${m}</button>`
-                ).join("");
-            simBarHtml = `
-              <div class="sim-bar">
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">${buttons}</div>
-                ${hasSimSub ? `<button class="text-action-btn" data-reset-sim="${esc(sub.subject)}">Șterge</button>` : ""}
-              </div>
-            `;
+            if (evalType === "QUALIFIER") {
+              const buttons = ["Foarte bine", "Bine", "Suficient"].map((q) =>
+                `<button class="sim-btn" data-add-sim-q="${esc(sub.subject)}|${esc(q)}">+${q}</button>`
+              ).join("");
+              simBarHtml = `
+                <div class="sim-bar">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">${buttons}</div>
+                  ${hasSimSub ? `<button class="text-action-btn" data-reset-sim="${esc(sub.subject)}">Șterge</button>` : ""}
+                </div>
+              `;
+            } else {
+              const opts = [10, 9, 8, 7, 6, 5];
+              const markBtns = opts.map((m) =>
+                `<button class="sim-btn" data-add-sim-n="${esc(sub.subject)}|${m}">+${m}</button>`
+              ).join("");
+              const tezaBtns = opts.map((m) =>
+                `<button class="sim-btn ${activeSimTeza === m ? "active" : ""}" data-set-sim-t="${esc(sub.subject)}|${m}" aria-pressed="${activeSimTeza === m ? "true" : "false"}">${m}</button>`
+              ).join("");
+              const hintTxt = activeSimTeza != null && tezaDisplay
+                ? `Teza reală (${esc(tezaDisplay)}) e înlocuită temporar`
+                : (activeSimTeza != null
+                  ? "Teza contează 50% din medie"
+                  : "Apasă pe o notă simulată pentru a o șterge");
+              simBarHtml = `
+                <div class="sim-bar-panel">
+                  <div class="sim-row">
+                    <span class="sim-row-label">Notă</span>
+                    <div class="sim-grid">${markBtns}</div>
+                  </div>
+                  <div class="hairline"></div>
+                  <div class="sim-row">
+                    <span class="sim-row-label ${activeSimTeza != null ? "is-active" : ""}">Teză<span class="sim-row-sub">50%</span></span>
+                    <div class="sim-grid">${tezaBtns}</div>
+                  </div>
+                  ${hasSimSub ? `
+                    <div class="hairline"></div>
+                    <div class="sim-bar-foot">
+                      <span class="label-caption" style="font-size:11px;">${hintTxt}</span>
+                      <button class="text-action-btn" data-reset-sim="${esc(sub.subject)}">Șterge</button>
+                    </div>
+                  ` : ""}
+                </div>
+              `;
+            }
           }
 
           return `
@@ -1259,7 +1315,7 @@
         </div>
         <div class="hero-footer">
           <span class="label-caption">
-            ${state.isSimulatorMode ? "Adaugă note pentru a vedea impactul asupra mediei" : "Apasă pe o notă datată pentru a deschide lecția"}
+            ${state.isSimulatorMode ? "Adaugă note sau o teză pentru a vedea impactul" : "Apasă pe o notă datată pentru a deschide lecția"}
           </span>
           <div style="display:flex;align-items:center;gap:8px;">
             ${anySim ? `<button class="text-action-btn" data-reset-sim="">Resetează</button>` : ""}
@@ -1925,6 +1981,9 @@
     state.loginError = null;
     state.loginUsername = "";
     state.loginPassword = "";
+    state.simMarks = {};
+    state.simQualifiers = {};
+    state.simTezas = {};
     shellMounted = false;
     lastShellProfileKey = null;
     lastRenderedTab = null;
@@ -2103,22 +2162,43 @@
       }
       const simNumBtn = target.closest("[data-add-sim-n]");
       if (simNumBtn) {
-        const [sub, val] = simNumBtn.getAttribute("data-add-sim-n").split("|");
-        state.simMarks[sub] = [...(state.simMarks[sub] || []), Number(val)];
+        const raw = simNumBtn.getAttribute("data-add-sim-n");
+        const sep = raw.lastIndexOf("|");
+        const sub = raw.slice(0, sep);
+        const val = Number(raw.slice(sep + 1));
+        state.simMarks[sub] = [...(state.simMarks[sub] || []), val];
+        render({ part: "tab" });
+        return;
+      }
+      const simTezaBtn = target.closest("[data-set-sim-t]");
+      if (simTezaBtn) {
+        const raw = simTezaBtn.getAttribute("data-set-sim-t");
+        const sep = raw.lastIndexOf("|");
+        const sub = raw.slice(0, sep);
+        const val = Number(raw.slice(sep + 1));
+        if (state.simTezas[sub] === val) delete state.simTezas[sub];
+        else state.simTezas[sub] = val;
         render({ part: "tab" });
         return;
       }
       const simQualBtn = target.closest("[data-add-sim-q]");
       if (simQualBtn) {
-        const [sub, q] = simQualBtn.getAttribute("data-add-sim-q").split("|");
+        const raw = simQualBtn.getAttribute("data-add-sim-q");
+        const sep = raw.lastIndexOf("|");
+        const sub = raw.slice(0, sep);
+        const q = raw.slice(sep + 1);
         state.simQualifiers[sub] = [...(state.simQualifiers[sub] || []), q];
         render({ part: "tab" });
         return;
       }
       const popSimBtn = target.closest("[data-pop-sim]");
       if (popSimBtn) {
-        const [sub, kind] = popSimBtn.getAttribute("data-pop-sim").split("|");
+        const raw = popSimBtn.getAttribute("data-pop-sim");
+        const sep = raw.lastIndexOf("|");
+        const sub = raw.slice(0, sep);
+        const kind = raw.slice(sep + 1);
         if (kind === "q") state.simQualifiers[sub] = (state.simQualifiers[sub] || []).slice(0, -1);
+        else if (kind === "t") delete state.simTezas[sub];
         else state.simMarks[sub] = (state.simMarks[sub] || []).slice(0, -1);
         render({ part: "tab" });
         return;
@@ -2129,9 +2209,11 @@
         if (!sub) {
           state.simMarks = {};
           state.simQualifiers = {};
+          state.simTezas = {};
         } else {
           delete state.simMarks[sub];
           delete state.simQualifiers[sub];
+          delete state.simTezas[sub];
         }
         render({ part: "tab" });
         return;

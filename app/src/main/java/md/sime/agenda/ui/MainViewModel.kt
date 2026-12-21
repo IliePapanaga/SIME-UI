@@ -90,6 +90,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _simulatedQualifiers = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     val simulatedQualifiers: StateFlow<Map<String, List<String>>> = _simulatedQualifiers.asStateFlow()
 
+    // Subject name -> simulated teza grade (e.g., 9)
+    private val _simulatedTezas = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val simulatedTezas: StateFlow<Map<String, Int>> = _simulatedTezas.asStateFlow()
+
     private val _absenceSortMode = MutableStateFlow(AbsenceSortMode.NEWEST)
     val absenceSortMode: StateFlow<AbsenceSortMode> = _absenceSortMode.asStateFlow()
 
@@ -108,16 +112,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val checkedWeekMondays = mutableSetOf<String>()
     private var refreshJob: Job? = null
 
-    // Live overall average (updates instantly as marks or simulated marks change)
+    // Live overall average (updates instantly as marks or simulated marks/teze change)
     val liveOverallAverage: StateFlow<Double?> = combine(
         snapshot,
         selectedSemester,
-        simulatedMarks
-    ) { snap, sem, sim ->
+        simulatedMarks,
+        simulatedTezas
+    ) { snap, sem, sim, simTezas ->
         if (snap == null) null
         else {
             val subjects = if (sem == 1) snap.sem1Grades else snap.sem2Grades
-            GradeCalculator.calculateOverallAverage(subjects, sim)
+            GradeCalculator.calculateOverallAverage(subjects, sim, simTezas)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -175,6 +180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _selectedTab.value = AppTab.HOME
                 _simulatedMarks.value = emptyMap()
                 _simulatedQualifiers.value = emptyMap()
+                _simulatedTezas.value = emptyMap()
                 SimeSyncWorker.schedulePeriodicSync(getApplication())
                 checkForAppUpdate()
             }.onFailure { err ->
@@ -288,13 +294,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _simulatedQualifiers.value = popFromSimulatedMap(_simulatedQualifiers.value, subject)
     }
 
+    fun toggleSimulatedTeza(subject: String, mark: Int) {
+        _simulatedTezas.value = _simulatedTezas.value.toMutableMap().apply {
+            if (this[subject] == mark) remove(subject) else this[subject] = mark
+        }
+    }
+
+    fun clearSimulatedTeza(subject: String) {
+        _simulatedTezas.value = _simulatedTezas.value.toMutableMap().apply {
+            remove(subject)
+        }
+    }
+
     fun resetSimulatedMarks(subject: String? = null) {
         if (subject == null) {
             _simulatedMarks.value = emptyMap()
             _simulatedQualifiers.value = emptyMap()
+            _simulatedTezas.value = emptyMap()
         } else {
             _simulatedMarks.value = _simulatedMarks.value.toMutableMap().apply { remove(subject) }
             _simulatedQualifiers.value = _simulatedQualifiers.value.toMutableMap().apply { remove(subject) }
+            _simulatedTezas.value = _simulatedTezas.value.toMutableMap().apply { remove(subject) }
         }
     }
 
@@ -376,6 +396,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 checkedWeekMondays.clear()
                 _simulatedMarks.value = emptyMap()
                 _simulatedQualifiers.value = emptyMap()
+                _simulatedTezas.value = emptyMap()
             }.onFailure { err ->
                 _syncError.value = err.message
             }
@@ -394,6 +415,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isLoggedIn.value = false
         _simulatedMarks.value = emptyMap()
         _simulatedQualifiers.value = emptyMap()
+        _simulatedTezas.value = emptyMap()
         _loginError.value = null
         viewModelScope.launch {
             repo.logout(clearSavedPassword = forgetSavedCredentials)
