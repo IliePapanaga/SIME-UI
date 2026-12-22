@@ -339,6 +339,26 @@ function isAbsentToken(token) {
   return String(token || "").trim().toLowerCase() === "a";
 }
 
+function isMotivatedAbsence(rawName) {
+  const norm = normalizeSubject(rawName);
+  if (!norm) return false;
+  if (norm.includes("nemotivat") || norm.includes("fara motiv") || norm.includes("неуваж")) {
+    return false;
+  }
+  return (
+    norm.includes("motivat") ||
+    norm.includes("bolnav") ||
+    norm.includes("boal") ||
+    norm.includes("invoit") ||
+    norm.includes("scutit") ||
+    norm.includes("medical") ||
+    norm.includes("уваж") ||
+    norm.includes("болезн") ||
+    norm.includes("болен") ||
+    norm.includes("больн")
+  );
+}
+
 function parseDisplayDateToIso(dateDisplay) {
   const m = String(dateDisplay || "").trim().match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
@@ -856,13 +876,14 @@ function parseMainPageData(mc, sem1Html, sem2Html, calJsonStr, messagesHtml = ""
     try {
       for (const a of JSON.parse(absJsonRaw)) {
         const date = String(a.lessonDate || "").trim();
-        const absName = String(a.absenceName || "").trim().toLowerCase();
-        const isMotivated = absName.includes("motivat") && !absName.includes("nemotivat");
+        const absenceName = String(a.absenceName || "").trim();
+        const isMotivated = isMotivatedAbsence(absenceName);
         dailyAbsences.push({
           date,
           dateEpochDay: parseDisplayDateToEpochDay(date),
           periodNumber: String(a.lessonOrderId ?? ""),
           subject: String(a.discipliny || "").trim(),
+          absenceName,
           isMotivated,
           cumulativeCount: Number(a.cumulativeAbsences || 0),
           monthTitle: String(a.monthYear || "").trim()
@@ -1453,5 +1474,7 @@ module.exports._internal = {
   calculateSubjectAverage,
   parseDisplayDateToIso,
   parseDisplayDateToEpochDay,
-  findMatchingLesson
+  findMatchingLesson,
+  isMotivatedAbsence,
+  parseMainPageData
 };

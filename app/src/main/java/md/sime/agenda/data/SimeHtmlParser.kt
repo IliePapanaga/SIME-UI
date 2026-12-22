@@ -377,6 +377,24 @@ object SimeHtmlParser {
         }
     }
 
+    internal fun isMotivatedAbsenceName(rawName: String?): Boolean {
+        val norm = GradeCalculator.normalizeSubject(rawName.orEmpty())
+        if (norm.isBlank()) return false
+        if (norm.contains("nemotivat") || norm.contains("fara motiv") || norm.contains("неуваж")) {
+            return false
+        }
+        return norm.contains("motivat") ||
+            norm.contains("bolnav") ||
+            norm.contains("boal") ||
+            norm.contains("invoit") ||
+            norm.contains("scutit") ||
+            norm.contains("medical") ||
+            norm.contains("уваж") ||
+            norm.contains("болезн") ||
+            norm.contains("болен") ||
+            norm.contains("больн")
+    }
+
     private fun parseDailyAbsences(doc: Document, absenteDoc: Document): List<DailyAbsence> {
         val results = mutableListOf<DailyAbsence>()
         absenteDoc.select(".absence-report-container .month-card").forEach { card ->
@@ -398,9 +416,11 @@ object SimeHtmlParser {
                 val discipline = map.entries.firstOrNull { it.key.contains("disciplin") }?.value?.text()?.trim().orEmpty()
                 val absenceEl = map.entries.firstOrNull { it.key == "absență" || it.key == "absenta" }?.value
                 val absenceText = absenceEl?.text()?.trim().orEmpty()
-                val isMotivated = absenceEl?.hasClass("motivat") == true ||
-                    (absenceText.contains("motivat", ignoreCase = true) &&
-                        !absenceText.contains("nemotivat", ignoreCase = true))
+                val isMotivated = when {
+                    absenceEl?.hasClass("nemotivat") == true -> false
+                    absenceEl?.hasClass("motivat") == true || absenceEl?.hasClass("bolnav") == true -> true
+                    else -> isMotivatedAbsenceName(absenceText)
+                }
                 val cumulative = map.entries.firstOrNull { it.key.contains("cumulativ") }
                     ?.value?.text()?.trim()?.toIntOrNull() ?: 0
 
@@ -432,8 +452,7 @@ object SimeHtmlParser {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val date = obj.optString("lessonDate").trim()
-                    val absName = obj.optString("absenceName").trim().lowercase()
-                    val isMotivated = absName.contains("motivat") && !absName.contains("nemotivat")
+                    val isMotivated = isMotivatedAbsenceName(obj.optString("absenceName"))
                     val periodNumber = obj.opt("lessonOrderId")
                         ?.toString()
                         ?.takeUnless { it == "null" }

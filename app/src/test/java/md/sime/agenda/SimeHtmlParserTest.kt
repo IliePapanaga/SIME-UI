@@ -491,4 +491,60 @@ class SimeHtmlParserTest {
         val badOutcome = SimeHtmlParser.parseLoginAcceptResponse("<html>oops</html>")
         assertTrue(badOutcome is LoginAcceptOutcome.InvalidResponse)
     }
+
+    @Test
+    fun parseDailyAbsences_treatsBolnavAndMedicalVariantsAsMotivated() {
+        val motivatedNames = listOf(
+            "motivat", "Motivat", "motivată", "bolnav", "Bolnavă",
+            "boală", "învoit", "scutit", "medical",
+            "уважительная", "болезнь", "болен", "больничный"
+        )
+        motivatedNames.forEach { name ->
+            assertTrue("Expected '$name' to be motivated", SimeHtmlParser.isMotivatedAbsenceName(name))
+        }
+        val unmotivatedNames = listOf("nemotivat", "Nemotivată", "fără motiv", "неуважительная", "")
+        unmotivatedNames.forEach { name ->
+            assertFalse("Expected '$name' to be unmotivated", SimeHtmlParser.isMotivatedAbsenceName(name))
+        }
+
+        // DOM branch
+        val domHtml = """
+            <html><body>
+              <input type="hidden" id="pInstance" value="1">
+              <div class="absence-report-container">
+                <div class="month-card">
+                  <div class="month-header"><h2>Noiembrie 2026</h2></div>
+                  <div class="absence-field">
+                    <div class="field-group"><span class="field-title">Data lecției:</span><span class="field-value">12.11.2026</span></div>
+                    <div class="field-group"><span class="field-title">Lecția:</span><span class="field-value">2</span></div>
+                    <div class="field-group"><span class="field-title">Disciplina:</span><span class="field-value">Biologie</span></div>
+                    <div class="field-group"><span class="field-title">Absență:</span><span class="field-value bolnav">bolnav</span></div>
+                  </div>
+                  <div class="absence-field">
+                    <div class="field-group"><span class="field-title">Data lecției:</span><span class="field-value">25.11.2026</span></div>
+                    <div class="field-group"><span class="field-title">Lecția:</span><span class="field-value">5</span></div>
+                    <div class="field-group"><span class="field-title">Disciplina:</span><span class="field-value">Dezvoltare personală</span></div>
+                    <div class="field-group"><span class="field-title">Absență:</span><span class="field-value nemotivat">nemotivat</span></div>
+                  </div>
+                </div>
+              </div>
+            </body></html>
+        """.trimIndent()
+        val domSnap = SimeHtmlParser.parseMainPage(domHtml)
+        assertEquals(2, domSnap.dailyAbsences.size)
+        assertTrue(domSnap.dailyAbsences[0].isMotivated)
+        assertFalse(domSnap.dailyAbsences[1].isMotivated)
+
+        // JSON branch
+        val jsonHtml = """
+            <html><body>
+              <input type="hidden" id="pInstance" value="2">
+              <input type="hidden" id="P1_JSON_ABSENCES" value="[{&quot;lessonDate&quot;:&quot;12.11.2026&quot;,&quot;absenceName&quot;:&quot;bolnav&quot;,&quot;lessonOrderId&quot;:2,&quot;discipliny&quot;:&quot;Biologie&quot;,&quot;cumulativeAbsences&quot;:1,&quot;monthYear&quot;:&quot;November 2026&quot;},{&quot;lessonDate&quot;:&quot;25.11.2026&quot;,&quot;absenceName&quot;:&quot;nemotivat&quot;,&quot;lessonOrderId&quot;:5,&quot;discipliny&quot;:&quot;Dezvoltare personală&quot;,&quot;cumulativeAbsences&quot;:2,&quot;monthYear&quot;:&quot;November 2026&quot;}]">
+            </body></html>
+        """.trimIndent()
+        val jsonSnap = SimeHtmlParser.parseMainPage(jsonHtml)
+        assertEquals(2, jsonSnap.dailyAbsences.size)
+        assertTrue(jsonSnap.dailyAbsences[0].isMotivated)
+        assertFalse(jsonSnap.dailyAbsences[1].isMotivated)
+    }
 }
